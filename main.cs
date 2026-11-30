@@ -1,6 +1,6 @@
 // =============================================================================
 // Streamer.bot Counter System (sbot_counter) - Core Engine
-// Version: 1.0.0
+// Version: 1.0.1
 // Author: NEoShadow02
 // Repository: https://github.com/neoshadow02/sbot_counter
 // Compatible with: C# 7.3 / .NET Framework 4.8 (Streamer.bot v0.2.4+ / v1.0+)
@@ -25,7 +25,7 @@ using Newtonsoft.Json.Linq;
 
 public class CPHInline
 {
-    private const string ScriptVersion = "1.0.0";
+    private const string ScriptVersion = "1.0.1";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_counter";
     private const string GitHubLatestReleaseUrl = "https://api.github.com/repos/" + GitHubRepoOwner + "/" + GitHubRepoName + "/releases/latest";
@@ -48,7 +48,11 @@ public class CPHInline
     private const int MaxImportDownloadBytes = 2 * 1024 * 1024;     // 2 MB
     private const int MaxImportDecompressedBytes = 4 * 1024 * 1024; // 4 MB (zip-bomb protection)
 
-    private const string GlobalPrefix = "COUNTER_";
+    // Reserved exclusively for Counter JSON persisted globals (read by overlays such as sbot_overlay_zelda)
+    private const string CounterDataPrefix = "COUNTER_";
+
+    // Reserved for internal settings, i18n, and updater globals (never collides with COUNTER_* overlay JSONs)
+    private const string GlobalPrefix = "SBOT_COUNTER_";
     private const string VarLanguage = GlobalPrefix + "counterLanguage";
     private const string VarCheckForUpdates = GlobalPrefix + "counterCheckForUpdates";
     private const string VarUpdateNotifyChat = GlobalPrefix + "counterUpdateNotifyChat";
@@ -1036,18 +1040,18 @@ public class CPHInline
         if (string.Equals(type, "Specific", StringComparison.OrdinalIgnoreCase))
         {
             string cleanCat = SanitizeCategoryName(category);
-            return GlobalPrefix + counterName + "_" + cleanCat;
+            return CounterDataPrefix + counterName + "_" + cleanCat;
         }
-        return GlobalPrefix + counterName;
+        return CounterDataPrefix + counterName;
     }
 
     private string ResolveVarName(string counterName, string currentCategory, out Dictionary<string, object> counterData)
     {
-        string specificVarName = GlobalPrefix + counterName + "_" + SanitizeCategoryName(currentCategory);
+        string specificVarName = CounterDataPrefix + counterName + "_" + SanitizeCategoryName(currentCategory);
         counterData = GetCounter(specificVarName);
         if (counterData != null) return specificVarName;
 
-        string globalVarName = GlobalPrefix + counterName;
+        string globalVarName = CounterDataPrefix + counterName;
         counterData = GetCounter(globalVarName);
         if (counterData != null) return globalVarName;
 

@@ -146,7 +146,7 @@ public static class Program
     {
         var bot = new TestableCounter();
         // Pre-seed last_update_check_iso so scheduled 24h update check doesn't fire unexpectedly during counter tests
-        bot.CPH.SetGlobalVar("COUNTER_last_update_check_iso", bot.FakeNow.ToString("o"), true);
+        bot.CPH.SetGlobalVar("SBOT_COUNTER_last_update_check_iso", bot.FakeNow.ToString("o"), true);
         return bot;
     }
 
@@ -197,6 +197,7 @@ public static class Program
         TestUpdateCheckerBroadcasterOnlyAndCooldown();
         TestUpdateDownloaderDualPackageAndSecurity(importSb, updateSb);
         TestPrivateRepoTokenFile();
+        TestCounterPrefixIsolationForOverlays();
 
         Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -550,5 +551,52 @@ public static class Program
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
+    }
+
+    private static void TestCounterPrefixIsolationForOverlays()
+    {
+        var bot = NewBot();
+        SetTwitchBroadcasterWithoutFlag(bot.CPH);
+        bot.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v1.0.1\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.0.1\"}";
+
+        // Trigger settings, custom language, updater, and counter operations
+        bot.CPH.Args["counterLanguage"] = "custom";
+        bot.CPH.Args["counterMsgStatus"] = "Status: %amount%";
+        bot.CPH.Args["counterCheckForUpdates"] = "true";
+        bot.CPH.Args["counterUpdateNotifyChat"] = "true";
+        bot.CPH.Args["counterAllowNegative"] = "true";
+        bot.CPH.Args["counterDeleteConfirmSeconds"] = "60";
+
+        bot.CheckUpdateManual();
+
+        bot.CPH.Args["command"] = "!fail";
+        bot.CPH.Args["rawInput"] = "create global";
+        bot.Execute();
+        bot.CPH.Args["rawInput"] = "hide";
+        bot.Execute();
+
+        int counterGlobalsCount = 0;
+        int internalGlobalsCount = 0;
+        foreach (var kv in bot.CPH.GlobalPersisted)
+        {
+            if (kv.Key.StartsWith("COUNTER_", StringComparison.Ordinal))
+            {
+                counterGlobalsCount++;
+                string json = kv.Value != null ? kv.Value.ToString() : "";
+                var parsed = Newtonsoft.Json.Linq.JObject.Parse(json);
+                Assert(parsed["Visible"] != null && parsed["Name"] != null && parsed["Amount"] != null && parsed["Type"] != null && parsed["Category"] != null,
+                    "COUNTER_* global '" + kv.Key + "' must be pure Counter JSON");
+            }
+            else if (kv.Key.StartsWith("SBOT_COUNTER_", StringComparison.Ordinal))
+            {
+                internalGlobalsCount++;
+            }
+        }
+
+        Assert(counterGlobalsCount == 1, "exactly 1 COUNTER_* global (COUNTER_fail) exists");
+        Assert(internalGlobalsCount >= 5, "internal settings/i18n/updater globals live under SBOT_COUNTER_*");
+        Assert(bot.CPH.GlobalPersisted.ContainsKey("COUNTER_fail") &&
+               bot.CPH.GlobalPersisted["COUNTER_fail"].ToString().Contains("\"Visible\":false"),
+            "COUNTER_fail persisted JSON reflects Visible=false after hide");
     }
 }
