@@ -1,6 +1,6 @@
 // =============================================================================
 // Streamer.bot Counter System (sbot_counter) - Core Engine
-// Version: 1.0.1
+// Version: 1.0.2
 // Author: NEoShadow02
 // Repository: https://github.com/neoshadow02/sbot_counter
 // Compatible with: C# 7.3 / .NET Framework 4.8 (Streamer.bot v0.2.4+ / v1.0+)
@@ -25,7 +25,7 @@ using Newtonsoft.Json.Linq;
 
 public class CPHInline
 {
-    private const string ScriptVersion = "1.0.1";
+    private const string ScriptVersion = "1.0.2";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_counter";
     private const string GitHubLatestReleaseUrl = "https://api.github.com/repos/" + GitHubRepoOwner + "/" + GitHubRepoName + "/releases/latest";
@@ -975,8 +975,12 @@ public class CPHInline
         try
         {
             var broadcaster = CPH.TwitchGetBroadcaster();
-            if (broadcaster != null && !string.IsNullOrEmpty(broadcaster.Game))
-                return broadcaster.Game;
+            if (broadcaster != null && !string.IsNullOrEmpty(broadcaster.UserId))
+            {
+                var extended = CPH.TwitchGetExtendedUserInfoById(broadcaster.UserId);
+                if (extended != null && !string.IsNullOrEmpty(extended.Game))
+                    return extended.Game;
+            }
         }
         catch (Exception ex)
         {

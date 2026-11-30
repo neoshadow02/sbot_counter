@@ -4,11 +4,15 @@ using System.IO;
 using System.Net;
 using System.Text;
 
-public class MockTwitchBroadcaster
+public class MockTwitchUserInfo
 {
     public string UserId { get; set; }
     public string UserLogin { get; set; }
     public string UserName { get; set; }
+}
+
+public class MockTwitchUserInfoEx : MockTwitchUserInfo
+{
     public string Game { get; set; }
 }
 
@@ -20,7 +24,13 @@ public class MockCPH
     public List<string> SentMessages = new List<string>();
     public List<string> BroadcastJsons = new List<string>();
     public List<string> Logs = new List<string>();
-    public MockTwitchBroadcaster Broadcaster = new MockTwitchBroadcaster
+    public MockTwitchUserInfo Broadcaster = new MockTwitchUserInfo
+    {
+        UserId = "999001",
+        UserLogin = "neoshadow02",
+        UserName = "NEoShadow02"
+    };
+    public MockTwitchUserInfoEx BroadcasterExtended = new MockTwitchUserInfoEx
     {
         UserId = "999001",
         UserLogin = "neoshadow02",
@@ -75,9 +85,16 @@ public class MockCPH
     public void LogWarn(string msg) { Logs.Add("WARN: " + msg); }
     public void LogError(string msg) { Logs.Add("ERROR: " + msg); }
 
-    public MockTwitchBroadcaster TwitchGetBroadcaster()
+    public MockTwitchUserInfo TwitchGetBroadcaster()
     {
         return Broadcaster;
+    }
+
+    public MockTwitchUserInfoEx TwitchGetExtendedUserInfoById(string userId)
+    {
+        if (BroadcasterExtended != null && string.Equals(BroadcasterExtended.UserId, userId, StringComparison.OrdinalIgnoreCase))
+            return BroadcasterExtended;
+        return null;
     }
 }
 
