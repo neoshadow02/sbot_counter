@@ -1,10 +1,18 @@
-# Streamer.bot Counter System (`sbot_counter`)
+# 🔢 Streamer.bot Counter System (`sbot_counter`)
+
+![Streamer.bot](https://img.shields.io/badge/Streamer.bot-v1.0.7%2B-blueviolet)
+![C#](https://img.shields.io/badge/C%23-7.3%20%2F%20.NET%204.8-blue)
+![Sprachen](https://img.shields.io/badge/Sprachen-8%20%2B%20custom-brightgreen)
+![Version](https://img.shields.io/badge/Version-v1.0.2-0284c7)
+![License](https://img.shields.io/badge/License-Apache--2.0-lightgrey)
 
 Ein flexibles, kategoriebasiertes **Counter-System für Streamer.bot** (v1.0.7+ / v0.2.4+) mit **8 eingebauten Sprachen (+ `custom`)**, 5-stufigem Rechtesystem, WebSocket-Overlay-Events sowie einem gehärteten **GitHub-Releases Auto-Updater** (`!counterUpdate` & `!counterGetUpdate`).
 
 ---
 
-## Features
+---
+
+## ✨ Highlights
 
 - **Globale & Spiel-/Kategorie-spezifische Counter:**
   - Counter können entweder **Global** (über alle Kategorien hinweg) oder **Specific** (pro Twitch-Kategorie, z. B. `Valorant`, `League of Legends`) angelegt werden.
@@ -35,7 +43,21 @@ Ein flexibles, kategoriebasiertes **Counter-System für Streamer.bot** (v1.0.7+ 
 
 ---
 
-## Installation (Erstinstallation)
+---
+
+## 📑 Inhaltsverzeichnis
+
+- [✨ Highlights](#-highlights)
+- [🚀 Schnellstart & Installation (1-Klick-Import)](#-schnellstart--installation-1-klick-import)
+- [📁 Plugin-Ablagestruktur](#-plugin-ablagestruktur)
+- [🌍 Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
+- [🔄 Update-System (`update.sb` vs. `import.sb`)](#-update-system-updatesb-vs-importsb)
+- [🩺 Fehlerbehebung (Troubleshooting)](#-fehlerbehebung-troubleshooting)
+- [📄 Lizenz](#-lizenz)
+
+---
+
+## 🚀 Schnellstart & Installation (1-Klick-Import)
 
 1. Kopiere den kompletten Import-String aus dem Block unten (oder direkt aus [`import.sb`](import.sb)).
 2. Öffne **Streamer.bot** → oben links auf **Import** klicken.
@@ -45,7 +67,7 @@ Ein flexibles, kategoriebasiertes **Counter-System für Streamer.bot** (v1.0.7+ 
 6. Um weitere Counter (z. B. `!deaths`, `!aces`, `!tk`) anzulegen, dupliziere einfach die Beispiel-Action **`[COUNTER] - Example - Fail`** samt Command `!fail` und benenne den Command um.
 
 <details>
-<summary><strong>Import-String (import.sb) anzeigen & kopieren</strong></summary>
+<summary><b>📦 Vollständigen Streamer.bot Import-String anzeigen (import.sb)</b></summary>
 
 <!-- IMPORT_SB_START -->
 ```text
@@ -57,20 +79,27 @@ U0JBRR+LCAAAAAAAAgPsvXmT4sqSL/hVys6YjXXbXVpAUpX0fwnJIrFkIpAEevZsDEkUKBHLLSBZ2t53
 
 ---
 
-## Updates (Zerstörungsfreies Core-Update)
+## 📁 Plugin-Ablagestruktur
 
-Dieses Projekt nutzt den **Dual-Package-Standard**:
-- **`update.sb` (Standard bei `!counterGetUpdate`):** Aktualisiert **nur** die zentrale Action `[COUNTER] - Core Engine` (mit stabilen GUIDs). Alle deine Einstellungen (`Settings - Config`, `Settings - Language`), eigene Counter-Actions, Sounds und OBS-Trigger bleiben vollständig erhalten!
-- **`import.sb` (`!counterGetUpdate full`):** Vollständiges Setup für Erstinstallation oder kompletten Reset.
+Alle lokalen Dateien dieses Plugins liegen einheitlich unter `<Streamer.bot-Ordner>\plugins\sbot_counter\` *(der Repo-Link `readme.lnk` wird automatisch erzeugt, Fallback `readme.url`)*:
 
-### Update durchführen
-1. Als Broadcaster im Chat **`!counterGetUpdate`** ausführen.
-2. Der aktuelle `update.sb`-String wird unter `.\plugins\sbot_counter\updates\version\<version>\update.sb` gespeichert (und automatisch `.\plugins\sbot_counter\readme.lnk` zum Repository angelegt) sowie in die Windows-Zwischenablage kopiert.
-3. In Streamer.bot: **Import** → **Strg+V** → **Overwrite Existing** aktivieren → **Import**.
+```text
+<Streamer.bot-Ordner>\
+└── plugins\
+    └── sbot_counter\
+        ├── readme.lnk                       # Windows-Shortcut -> https://github.com/neoshadow02/sbot_counter
+        ├── data\
+        │   └── github_token.txt             # Optional: Fine-Grained PAT (nur bei privatem GitHub-Repo)
+        └── updates\
+            └── version\
+                └── 1.0.2\
+                    ├── update.sb            # Standard-Download (!counterGetUpdate)
+                    └── import.sb            # Voll-Setup-Download (!counterGetUpdate full)
+```
 
 ---
 
-## Sprache einstellen (8 Sprachen + `custom`)
+## 🌍 Mehrsprachigkeit (8 Sprachen + `custom`)
 
 Öffne die Action **`[COUNTER] - Settings - Language`**:
 - Ändere **`counterLanguage`** auf eine der eingebauten Sprachen:
@@ -79,30 +108,40 @@ Dieses Projekt nutzt den **Dual-Package-Standard**:
 
 ---
 
-## Privates GitHub-Repository: Token erforderlich!
+---
 
-Da dieses Repository (`neoshadow02/sbot_counter`) **privat** ist, liefert GitHub bei anonymen Anfragen von `!counterUpdate` / `!counterGetUpdate` aus Sicherheitsgründen **HTTP 404 (Not Found)** zurück.
+## 🔄 Update-System (`update.sb` vs. `import.sb`)
 
-Damit der Update-Checker & 1-Klick-Downloader auf ein privates Repository zugreifen kann, benötigst du ein **GitHub Fine-Grained Personal Access Token (PAT)**:
+Dieses Projekt folgt dem **Dual-Package-Standard** für Streamer.bot:
 
-1. **Token auf GitHub erstellen:**
-   - Öffne GitHub → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
-   - **Repository access:** *Only select repositories* → **`neoshadow02/sbot_counter`** auswählen.
-   - **Repository permissions:** **Contents → Read-only** (keine weiteren Rechte nötig!).
-   - Token generieren und kopieren.
-2. **Token lokal ablegen (export-sicher, niemals in Streamer.bot-Config speichern!):**
-   - **Option A (empfohlen – Datei):** Erstelle im Streamer.bot-Ordner den Unterordner `plugins\sbot_counter\data` (falls noch nicht vorhanden) und darin die Datei:
-     ```text
-     <Streamer.bot-Ordner>\plugins\sbot_counter\data\github_token.txt
-     ```
-     Füge dort das Token als **einzelne Zeile** ein (ohne Leerzeichen/Anführungszeichen).
-   - **Option B (Umgebungsvariable):** Setze die Windows-Benutzer-Umgebungsvariable **`SBOT_COUNTER_GITHUB_TOKEN`** auf dein Token und starte Streamer.bot neu.
-3. **Hinweis zu mehreren `sbot_*`-Projekten:** Jedes `sbot_*`-Projekt nutzt aus Sicherheitsgründen seinen **eigenen** Plugin-Ordner und sein eigenes Token (`plugins\sbot_counter\data\github_token.txt` bzw. `SBOT_COUNTER_GITHUB_TOKEN`) – Tokens werden nicht automatisch zwischen Projekten geteilt.
-4. **Diagnose im Log:** Schlägt ein Update-Check mit HTTP 404/401/403 fehl, schreibt das Skript automatisch eine `WARN`-Zeile mit dem exakt erwarteten Dateipfad ins Streamer.bot-Log (das Token selbst wird niemals geloggt).
+| Datei | Inhalt | Verwendung |
+| :--- | :--- | :--- |
+| **`update.sb`** *(Standard bei `!counterGetUpdate`)* | Enthält **ausschließlich** die Core-Action `[Counter] Core Engine` mit identischen GUIDs | **Safe Core-Update** (*Overwrite Existing*) – überschreibt nur den C#-Code; alle eigenen Settings, Custom-Texte & Trigger bleiben **100 % erhalten**! |
+| **`import.sb`** *(via `!counterGetUpdate full`)* | Vollständiges Setup (alle Actions, Commands, Timer & Settings) | **Erstinstallation** oder vollständiger Reset |
+
+### Update-Befehle (strikt Broadcaster-only)
+
+| Befehl | Berechtigung | Beschreibung |
+| :--- | :--- | :--- |
+| `!counterUpdate` | **Nur Broadcaster** *(oder Editor-Test)* | Prüft sofort gegen GitHub Releases (15 Sekunden Cooldown) |
+| `!counterGetUpdate` | **Nur Broadcaster** *(oder Editor-Test)* | Lädt `update.sb` nach `plugins\sbot_counter\updates\version\<version>\update.sb`, prüft die SBAE-Integrität & kopiert in die Zwischenablage |
+| `!counterGetUpdate force` | **Nur Broadcaster** *(oder Editor-Test)* | Erzwingt den Download auch wenn bereits aktuell |
+| `!counterGetUpdate force full` | **Nur Broadcaster** *(oder Editor-Test)* | Lädt gezielt das komplette `import.sb` nach `...\version\<version>\import.sb` |
+
+### 🔐 Privates GitHub-Repository: Token erforderlich!
+
+> [!IMPORTANT]
+> Ist das Repository **privat**, braucht der Update-Checker (`!counterUpdate` / `!counterGetUpdate`) zwingend ein GitHub-Token. Ohne Token antwortet GitHub mit **HTTP 404 (Nicht gefunden)** – das Skript ist dann nicht kaputt, es fehlt nur der Token. Bei einem öffentlichen Repository ist kein Token nötig.
+
+1. **Token auf GitHub erstellen:** *Settings → Developer settings → Personal access tokens → Fine-grained tokens* → Repository access: nur `neoshadow02/sbot_counter` → Permissions: **Contents: Read-only**.
+2. **Token lokal ablegen (export-sicher, eine der beiden Varianten):**
+   - **Datei (empfohlen):** Erstelle `<Streamer.bot-Ordner>\plugins\sbot_counter\data\github_token.txt` (Ordner ggf. selbst anlegen) und füge den Token (`github_pat_...`) als einzige Zeile ein. Jedes `sbot_*`-Projekt hat seinen eigenen Ordner/Token.
+   - **Umgebungsvariable:** Setze `SBOT_COUNTER_GITHUB_TOKEN` als Benutzer-Umgebungsvariable und starte Streamer.bot neu.
+3. **Log-Hinweis:** Fehlt der Token oder ist er ungültig, gibt das Skript automatisch einen Hinweis mit dem exakten Dateipfad im Streamer.bot-Log aus. Der Token wird niemals in `import.sb`/`update.sb` exportiert oder geloggt.
 
 ---
 
-## Fehlerbehebung (Troubleshooting)
+## 🩺 Fehlerbehebung (Troubleshooting)
 
 ### 1. C#-Code kompiliert nicht / fehlende Referenzen
 - Öffne **`[COUNTER] - Core Engine`** → Doppelklick auf **`[COUNTER] Core Engine`**.
@@ -128,3 +167,9 @@ Damit der Update-Checker & 1-Klick-Downloader auf ein privates Repository zugrei
 - Jeder neue Counter muss vor der ersten Nutzung einmalig angelegt werden:
   - `!fail create` (für aktuelle Twitch-Kategorie) oder
   - `!fail create global` (kategorieunabhängig).
+
+---
+
+## 📄 Lizenz
+
+Dieses Projekt steht unter der **Apache-2.0**-Lizenz – Details siehe [LICENSE](LICENSE).
