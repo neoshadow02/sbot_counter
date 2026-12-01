@@ -108,7 +108,8 @@ public class TestableCounter : CPHInline
     public DateTime FakeNow = new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
     public Func<string, int, string> FakeFetchRelease;
     public Func<string, int, string> FakeDownloadImport;
-    public string FakeOutputDir;
+    public Func<string, string, bool> OnCreateReadmeShortcut;
+    public string FakePluginRootDir;
     public bool FakeClipboardSuccess = true;
     public string LastClipboardText;
 
@@ -124,15 +125,25 @@ public class TestableCounter : CPHInline
         return FakeDownloadImport != null ? FakeDownloadImport(rawUrl, timeoutMs) : null;
     }
 
-    protected override string GetUpdateOutputDirectory()
+    protected override string GetPluginRootDirectory()
     {
-        return FakeOutputDir ?? base.GetUpdateOutputDirectory();
+        return FakePluginRootDir ?? base.GetPluginRootDirectory();
+    }
+
+    protected override bool TryCreatePluginReadmeShortcut(string pluginRoot, string repoUrl)
+    {
+        return OnCreateReadmeShortcut != null ? OnCreateReadmeShortcut(pluginRoot, repoUrl) : false;
     }
 
     protected override bool TryCopyToClipboard(string text)
     {
         LastClipboardText = text;
         return FakeClipboardSuccess;
+    }
+
+    public string CallGetDataDirectory()
+    {
+        return GetDataDirectory();
     }
 
     public string CallGetOptionalGitHubToken()
@@ -484,6 +495,7 @@ public static class Program
     private static void TestUpdateDownloaderDualPackageAndSecurity(string importSb, string updateSb)
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "sbot_counter_test_" + Guid.NewGuid().ToString("N"));
+        string pluginRoot = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_counter");
         try
         {
             string releaseJson = "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.2.0\"}";
@@ -491,38 +503,59 @@ public static class Program
             // Moderator denied on !counterGetUpdate
             var botMod = NewBot();
             SetMod(botMod.CPH);
-            botMod.FakeOutputDir = tempDir;
+            botMod.FakePluginRootDir = pluginRoot;
             botMod.DownloadUpdate();
             Assert(botMod.CPH.SentMessages[0].Contains("nur der Broadcaster"), "moderator denied !counterGetUpdate");
 
-            // Default download -> update.sb
+            // Default download -> plugins\sbot_counter\updates\version\1.2.0\update.sb + readme.url fallback
             var botUpd = NewBot();
             SetTwitchBroadcasterWithoutFlag(botUpd.CPH);
-            botUpd.FakeOutputDir = tempDir;
+            botUpd.FakePluginRootDir = pluginRoot;
             botUpd.FakeFetchRelease = (u, t) => releaseJson;
             string requestedUrl = "";
             botUpd.FakeDownloadImport = (u, t) => { requestedUrl = u; return updateSb; };
             botUpd.DownloadUpdate();
+            string versionDir = Path.Combine(Path.Combine(Path.Combine(pluginRoot, "updates"), "version"), "1.2.0");
             Assert(requestedUrl.EndsWith("/v1.2.0/update.sb"), "default !counterGetUpdate requests update.sb");
-            Assert(File.Exists(Path.Combine(tempDir, "update_v1.2.0.sb")), "update_v1.2.0.sb written");
+            Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/version/1.2.0/update.sb written");
             Assert(botUpd.LastClipboardText == updateSb, "update.sb copied to clipboard");
+            string readmeUrlPath = Path.Combine(pluginRoot, "readme.url");
+            Assert(File.Exists(readmeUrlPath), "readme.url fallback created");
+            Assert(File.ReadAllText(readmeUrlPath) == "[InternetShortcut]\r\nURL=https://github.com/neoshadow02/sbot_counter\r\n", "readme.url exact content");
             Assert(!botUpd.CPH.SentMessages[0].Contains("/tmp") && !botUpd.CPH.SentMessages[0].Contains("C:\\Users"),
                 "chat message uses relative chat-safe path (no absolute path leak)");
+
+            // readme.lnk succeeds -> no readme.url created
+            string pluginRootLnk = Path.Combine(Path.Combine(tempDir, "lnk_case"), "sbot_counter");
+            var botLnk = NewBot();
+            botLnk.FakePluginRootDir = pluginRootLnk;
+            botLnk.CPH.Args["counterCheckForUpdates"] = "false";
+            string capturedRepoUrl = null;
+            botLnk.OnCreateReadmeShortcut = (root, url) =>
+            {
+                capturedRepoUrl = url;
+                File.WriteAllText(Path.Combine(root, "readme.lnk"), "FAKE_LNK");
+                return true;
+            };
+            botLnk.CheckForUpdate();
+            Assert(capturedRepoUrl == "https://github.com/neoshadow02/sbot_counter", "readme.lnk repo URL matches");
+            Assert(File.Exists(Path.Combine(pluginRootLnk, "readme.lnk")), "readme.lnk created when shortcut succeeds");
+            Assert(!File.Exists(Path.Combine(pluginRootLnk, "readme.url")), "readme.url not created when readme.lnk succeeds");
 
             // Fallback to import.sb when update.sb is missing (returns null)
             var botFallback = NewBot();
             SetTwitchBroadcasterWithoutFlag(botFallback.CPH);
-            botFallback.FakeOutputDir = tempDir;
+            botFallback.FakePluginRootDir = pluginRoot;
             botFallback.FakeFetchRelease = (u, t) => releaseJson;
             botFallback.FakeDownloadImport = (u, t) => u.EndsWith("update.sb") ? null : importSb;
             botFallback.DownloadUpdate();
-            Assert(File.Exists(Path.Combine(tempDir, "import_v1.2.0.sb")), "fallback import_v1.2.0.sb written");
+            Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "fallback updates/version/1.2.0/import.sb written");
 
             // Explicit 'full' flag requests import.sb directly
             var botFull = NewBot();
             SetTwitchBroadcasterWithoutFlag(botFull.CPH);
             botFull.CPH.Args["rawInput"] = "full";
-            botFull.FakeOutputDir = tempDir;
+            botFull.FakePluginRootDir = pluginRoot;
             botFull.FakeFetchRelease = (u, t) => releaseJson;
             string fullUrl = "";
             botFull.FakeDownloadImport = (u, t) => { fullUrl = u; return importSb; };
@@ -532,7 +565,7 @@ public static class Program
             // Corrupted payload rejected by SBAE integrity check
             var botBad = NewBot();
             SetTwitchBroadcasterWithoutFlag(botBad.CPH);
-            botBad.FakeOutputDir = tempDir;
+            botBad.FakePluginRootDir = pluginRoot;
             botBad.FakeFetchRelease = (u, t) => releaseJson;
             botBad.FakeDownloadImport = (u, t) => "NOT_A_VALID_SBAE_PAYLOAD";
             botBad.DownloadUpdate();
@@ -541,7 +574,7 @@ public static class Program
             // Path-traversal tag_name rejected
             var botTrav = NewBot();
             SetTwitchBroadcasterWithoutFlag(botTrav.CPH);
-            botTrav.FakeOutputDir = tempDir;
+            botTrav.FakePluginRootDir = pluginRoot;
             botTrav.FakeFetchRelease = (u, t) => "{\"tag_name\":\"../../evil\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/latest\"}";
             botTrav.DownloadUpdate();
             Assert(botTrav.CPH.SentMessages[0].Contains("fehlgeschlagen"), "path traversal tag_name rejected");
@@ -555,14 +588,17 @@ public static class Program
     private static void TestPrivateRepoTokenFile()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "sbot_counter_tok_" + Guid.NewGuid().ToString("N"));
+        string pluginRoot = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_counter");
+        string dataDir = Path.Combine(pluginRoot, "data");
         try
         {
-            Directory.CreateDirectory(tempDir);
-            File.WriteAllText(Path.Combine(tempDir, "github_token.txt"), "test_token_value_123\r\n", Encoding.UTF8);
+            Directory.CreateDirectory(dataDir);
+            File.WriteAllText(Path.Combine(dataDir, "github_token.txt"), "test_token_value_123\r\n", Encoding.UTF8);
 
             var bot = NewBot();
-            bot.FakeOutputDir = tempDir;
-            Assert(bot.CallGetOptionalGitHubToken() == "test_token_value_123", "token read cleanly from github_token.txt");
+            bot.FakePluginRootDir = pluginRoot;
+            Assert(bot.CallGetDataDirectory() == dataDir, "GetDataDirectory resolves to plugins/sbot_counter/data");
+            Assert(bot.CallGetOptionalGitHubToken() == "test_token_value_123", "token read cleanly from data/github_token.txt");
         }
         finally
         {

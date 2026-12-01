@@ -1,7 +1,6 @@
-# Streamer.bot Update & Private Repo Tokens (NEVER commit!)
+# Streamer.bot Plugin Runtime & Private Repo Tokens (NEVER commit!)
+plugins/
 github_token.txt
-*_Updates/
-Counter_Updates/
 
 # .NET / C# Build & Test Artifacts
 bin/
