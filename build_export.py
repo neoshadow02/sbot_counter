@@ -2,14 +2,16 @@
 """
 Deterministic Dual-Package Exporter & Verifier for sbot_counter (Streamer.bot v1.0.7+).
 Generates:
-  - import.sb : Full Initial Setup (Core Engine, Settings - Config, Settings - Language,
+  - import.sb : Full Initial Setup (Core Engine, Settings - Open GUI,
                 Update Check/Download/Startup Actions, Example !fail Counter Action)
   - update.sb : Safe Core-Update (Core Engine action only, identical GUIDs)
 
-Also verifies structural integrity, GUID parity, byte-for-byte C# sync, PII/secret scan,
-and README.md inline import block sync.
+Also verifies XAML well-formedness, StaticResource keys, FindName vs x:Name parity,
+CS0104 System.Windows.Shapes safety, structural integrity, GUID parity, byte-for-byte
+C# sync, PII/secret scan, and README.md inline import block sync.
 """
 
+import argparse
 import base64
 import gzip
 import json
@@ -17,6 +19,7 @@ import pathlib
 import re
 import sys
 import uuid
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent
 MAIN_CS_PATH = ROOT / "main.cs"
@@ -29,8 +32,6 @@ NAMESPACE_UUID = uuid.UUID("7f3b9a6c-4e1a-4c9d-9a21-5b07c00a7e01")
 # Preserved GUIDs from original sbot_counter export (prevents duplicates on re-import)
 CORE_ACTION_ID = "674b6e48-f1fd-4746-a7e3-65e1b6a6324d"
 CORE_CSHARP_SUBACTION_ID = "723bc3fa-579e-4f95-9930-754492520cc1"
-SETTINGS_LANGUAGE_ACTION_ID = "fd200bf1-2b96-4212-bf81-81be41ee85ce"
-SETTINGS_CONFIG_ACTION_ID = "89228b9f-06b5-4dbb-a48f-74acc4611c0a"
 DEFAULT_QUEUE_ID = "00000000-0000-0000-0000-000000000000"
 
 PORTABLE_REFERENCES = [
@@ -38,6 +39,10 @@ PORTABLE_REFERENCES = [
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll",
     r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Core.dll",
     r".\Newtonsoft.Json.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
+    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Xaml.dll",
 ]
 
 FORBIDDEN_PATTERNS = [
@@ -61,6 +66,52 @@ def extract_script_version(cs_text: str) -> str:
     if not m:
         raise ValueError("Could not find ScriptVersion constant in main.cs")
     return m.group(1)
+
+
+def extract_settings_xaml(cs_text: str) -> str:
+    m = re.search(
+        r'BuildSettingsXaml\s*\(\s*\)\s*\{\s*return\s*@"(<Window[\s\S]*?</Window>)"\s*;\s*\}',
+        cs_text,
+    )
+    if not m:
+        raise AssertionError("Could not extract BuildSettingsXaml() verbatim string from main.cs")
+    return m.group(1).replace('""', '"')
+
+
+def verify_xaml_and_cs(cs_text: str):
+    if re.search(r"^\s*using\s+System\.Windows\.Shapes\s*;", cs_text, re.MULTILINE):
+        raise AssertionError("Forbidden 'using System.Windows.Shapes;' detected (causes CS0104 Path collision)")
+
+    xaml_text = extract_settings_xaml(cs_text)
+    try:
+        root = ET.fromstring(xaml_text)
+    except ET.ParseError as ex:
+        raise AssertionError(f"XAML in BuildSettingsXaml() is not well-formed XML: {ex}")
+
+    x_ns = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    defined_keys = set()
+    defined_names = set()
+    referenced_resources = set()
+
+    for elem in root.iter():
+        k = elem.attrib.get(f"{x_ns}Key")
+        if k:
+            defined_keys.add(k)
+        n = elem.attrib.get(f"{x_ns}Name")
+        if n:
+            defined_names.add(n)
+        for val in elem.attrib.values():
+            for res_name in re.findall(r"\{StaticResource\s+([A-Za-z0-9_]+)\}", val):
+                referenced_resources.add(res_name)
+
+    missing_keys = sorted(referenced_resources - defined_keys)
+    if missing_keys:
+        raise AssertionError(f"XAML references undefined StaticResource key(s): {missing_keys}")
+
+    find_names = set(re.findall(r'win\.FindName\(\s*"([^"]+)"\s*\)', cs_text))
+    missing_names = sorted(find_names - defined_names)
+    if missing_names:
+        raise AssertionError(f"C# win.FindName() references missing x:Name(s) in XAML: {missing_names}")
 
 
 def make_comment(key: str, text: str, index: int, color: str = "#80FF00", parent_id=None) -> dict:
@@ -105,19 +156,6 @@ def make_group(key: str, name: str, sub_actions: list, index: int, color: str = 
         "type": 99900,
         "parentId": parent_id,
         "enabled": enabled,
-        "index": index,
-    }
-
-
-def make_run_action(key: str, action_id: str, index: int, run_immediately: bool = True, parent_id=None) -> dict:
-    return {
-        "actionId": action_id,
-        "runImmedately": run_immediately,
-        "id": det_id(f"runaction:{key}"),
-        "weight": 0.0,
-        "type": 4,
-        "parentId": parent_id,
-        "enabled": True,
         "index": index,
     }
 
@@ -174,6 +212,16 @@ def make_cmd_trigger(key: str, command_id: str) -> dict:
     }
 
 
+def make_test_trigger(key: str, enabled: bool = True) -> dict:
+    return {
+        "variables": {},
+        "id": det_id(f"trig:{key}"),
+        "type": 702,
+        "enabled": enabled,
+        "exclusions": [],
+    }
+
+
 def make_action(action_id: str, name: str, sub_actions: list, triggers: list = None, group: str = "[COUNTER]") -> dict:
     return {
         "id": action_id,
@@ -195,7 +243,7 @@ def make_action(action_id: str, name: str, sub_actions: list, triggers: list = N
 def build_core_action(main_cs_bytes: bytes) -> dict:
     csharp_sub = {
         "name": "[COUNTER] Core Engine",
-        "description": "Counter System Core Engine (C# 7.3 / .NET 4.8)",
+        "description": "Counter System Core Engine & WPF Settings GUI (C# 7.3 / .NET 4.8)",
         "byteCode": base64.b64encode(main_cs_bytes).decode("ascii"),
         "precompile": True,
         "delayStart": False,
@@ -212,131 +260,17 @@ def build_core_action(main_cs_bytes: bytes) -> dict:
     return make_action(CORE_ACTION_ID, "[COUNTER] - Core Engine", [csharp_sub])
 
 
-def build_settings_config_action() -> dict:
-    grp_general = make_group(
-        "cfg:general",
-        "1. General & Behavior",
-        [
-            make_set_arg("cfg:default_action", "COUNTER_default_action", "status", 0),
-            make_set_arg("cfg:allow_negative", "counterAllowNegative", "true", 1),
-            make_set_arg("cfg:delete_confirm_sec", "counterDeleteConfirmSeconds", "60", 2),
-        ],
-        index=1,
-    )
-    grp_rights = make_group(
-        "cfg:rights",
-        "2. Minimum Rights (User, Subscriber, VIP, Moderator, Broadcaster)",
-        [
-            make_set_arg("cfg:plus_rights", "COUNTER_plus_min_rights", "Moderator", 0),
-            make_set_arg("cfg:minus_rights", "COUNTER_minus_min_rights", "Moderator", 1),
-            make_set_arg("cfg:set_rights", "COUNTER_set_min_rights", "Moderator", 2),
-            make_set_arg("cfg:create_rights", "COUNTER_create_min_rights", "Moderator", 3),
-            make_set_arg("cfg:delete_rights", "COUNTER_delete_min_rights", "Moderator", 4),
-            make_set_arg("cfg:show_rights", "COUNTER_show_min_rights", "Moderator", 5),
-            make_set_arg("cfg:hide_rights", "COUNTER_hide_min_rights", "Moderator", 6),
-        ],
-        index=2,
-    )
-    grp_updater = make_group(
-        "cfg:updater",
-        "3. Update Checker (GitHub Releases)",
-        [
-            make_set_arg("cfg:check_updates", "counterCheckForUpdates", "true", 0),
-            make_set_arg("cfg:update_notify", "counterUpdateNotifyChat", "true", 1),
-        ],
-        index=3,
-    )
-
-    subs = [
-        make_comment(
-            "cfg:header",
-            "Counter System Configuration – Valid Rights: User, Subscriber, VIP, Moderator, Broadcaster",
-            index=0,
-        ),
-        grp_general,
-        grp_rights,
-        grp_updater,
-    ]
-    return make_action(SETTINGS_CONFIG_ACTION_ID, "[COUNTER] - Settings - Config", subs)
-
-
-def build_settings_language_action() -> dict:
-    grp_status = make_group(
-        "lang:status",
-        "1. Status & Visibility",
-        [
-            make_set_arg("lang:status", "counterMsgStatus", "📊 Counter '%name%' [%category%]: %amount%", 0, auto_type=False),
-            make_set_arg("lang:updated", "counterMsgUpdated", "📊 Counter '%name%' [%category%]: %oldAmount% ➔ %newAmount%", 1, auto_type=False),
-            make_set_arg("lang:vis", "counterMsgVisibilityChanged", "👁️ Counter '%name%' [%category%] ist jetzt %state%.", 2, auto_type=False),
-            make_set_arg("lang:state_vis", "counterMsgStateVisible", "eingeblendet", 3, auto_type=False),
-            make_set_arg("lang:state_hid", "counterMsgStateHidden", "ausgeblendet", 4, auto_type=False),
-        ],
-        index=0,
-    )
-    grp_mgmt = make_group(
-        "lang:mgmt",
-        "2. Management (Create / Delete)",
-        [
-            make_set_arg("lang:created", "counterMsgCreated", "✅ Counter '%name%' erstellt! [Typ: %type% | Kategorie: %category%]", 0, auto_type=False),
-            make_set_arg("lang:exists", "counterMsgAlreadyExists", "⚠️ Counter '%name%' [%category%] existiert bereits!", 1, auto_type=False),
-            make_set_arg("lang:notfound", "counterMsgNotFound", "❌ Counter '%name%' existiert für die Kategorie '%category%' nicht.", 2, auto_type=False),
-            make_set_arg("lang:delconfirm", "counterMsgDeleteConfirm", "⚠️ BIST DU SICHER? Gib '!%name% delete' innerhalb von %seconds%s erneut ein, um den Counter [%category%] zu löschen.", 3, auto_type=False),
-            make_set_arg("lang:deleted", "counterMsgDeleted", "🗑️ Counter '%name%' [%category%] wurde endgültig gelöscht.", 4, auto_type=False),
-        ],
-        index=1,
-    )
-    grp_errors = make_group(
-        "lang:errors",
-        "3. Errors & Permissions",
-        [
-            make_set_arg("lang:denied", "counterMsgPermissionDenied", "❌ %user%, du hast keine Berechtigung für diesen Befehl! (Benötigt: %requiredRight%)", 0, auto_type=False),
-            make_set_arg("lang:invalidnum", "counterMsgInvalidNumber", "❌ Ungültige Zahl übergeben.", 1, auto_type=False),
-            make_set_arg("lang:neg", "counterMsgNegativeNotAllowed", "❌ Der Counter '%name%' darf nicht negativ werden.", 2, auto_type=False),
-            make_set_arg("lang:setsyn", "counterMsgSetSyntax", "ℹ️ Syntax: !%name% = <Wert>", 3, auto_type=False),
-            make_set_arg("lang:unknown", "counterMsgUnknownAction", "❓ Unbekannter Befehl '%action%'. Nutze: status, +, -, =, create, delete, show, hide", 4, auto_type=False),
-            make_set_arg("lang:error", "counterMsgError", "⚠️ Es ist ein unerwarteter Fehler aufgetreten.", 5, auto_type=False),
-        ],
-        index=2,
-    )
-    grp_update = make_group(
-        "lang:update",
-        "4. Update System",
-        [
-            make_set_arg("lang:upd_avail", "counterMsgUpdateAvailable", "🔔 Counter System-Update verfügbar! Aktuell: v%currentVersion% → Neu: v%latestVersion% | %url%", 0, auto_type=False),
-            make_set_arg("lang:upd_ok", "counterMsgUpdateUpToDate", "✅ Counter System ist auf dem neuesten Stand (v%currentVersion%).", 1, auto_type=False),
-            make_set_arg("lang:upd_fail", "counterMsgUpdateCheckFailed", "⚠️ Update-Prüfung fehlgeschlagen (aktuell: v%currentVersion%). Details im Streamer.bot-Log.", 2, auto_type=False),
-            make_set_arg("lang:upd_denied", "counterMsgUpdateDenied", "❌ %user%, nur der Broadcaster darf den Update-Check ausführen!", 3, auto_type=False),
-            make_set_arg("lang:upd_dl_ok", "counterMsgUpdateDownloadSuccess", "📦 Update v%latestVersion% gespeichert (%filePath%) & in die Zwischenablage kopiert! In Streamer.bot: Import → Strg+V → Import.", 4, auto_type=False),
-            make_set_arg("lang:upd_dl_file", "counterMsgUpdateDownloadFileOnly", "📦 Update v%latestVersion% gespeichert unter: %filePath% (Inhalt kopieren → Streamer.bot → Import).", 5, auto_type=False),
-            make_set_arg("lang:upd_dl_fail", "counterMsgUpdateDownloadFailed", "❌ Download von Update v%latestVersion% fehlgeschlagen. Details im Streamer.bot-Log.", 6, auto_type=False),
-            make_set_arg("lang:upd_dl_denied", "counterMsgUpdateDownloadDenied", "❌ %user%, nur der Broadcaster darf das Update herunterladen!", 7, auto_type=False),
-        ],
-        index=3,
-    )
-
-    grp_custom = make_group(
-        "lang:custom_root",
-        "Custom Language: Only applies when %counterLanguage% is set to 'custom'",
-        [grp_status, grp_mgmt, grp_errors, grp_update],
-        index=2,
-    )
-
-    subs = [
-        make_comment(
-            "lang:header",
-            "Available Built-in Languages: custom, de (German), en (English), es (Spanish), fr (French), pt-br (Portuguese), tr (Turkish), nl (Dutch), pl (Polish)",
-            index=0,
-        ),
-        make_set_arg("lang:selected", "counterLanguage", "de", index=1, auto_type=True),
-        grp_custom,
-    ]
-    return make_action(SETTINGS_LANGUAGE_ACTION_ID, "[COUNTER] - Settings - Language", subs)
-
-
 def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
     core_action = build_core_action(main_cs_bytes)
-    settings_config = build_settings_config_action()
-    settings_lang = build_settings_language_action()
+
+    action_settings_gui = make_action(
+        det_id("action:settings_open_gui"),
+        "[COUNTER] - Settings - Open GUI",
+        [
+            make_exec_csharp_method("settings_gui:exec", "OpenSettingsGui", 0),
+        ],
+        triggers=[make_test_trigger("settings_gui:test", enabled=True)],
+    )
 
     cmd_update = make_command("update", "[COUNTER] Update Check", "!counterUpdate")
     cmd_get_update = make_command("getupdate", "[COUNTER] Update Download", "!counterGetUpdate")
@@ -346,9 +280,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
         det_id("action:update_check"),
         "[COUNTER] - Update Check",
         [
-            make_run_action("upd_chk:lang", SETTINGS_LANGUAGE_ACTION_ID, 0),
-            make_run_action("upd_chk:cfg", SETTINGS_CONFIG_ACTION_ID, 1),
-            make_exec_csharp_method("upd_chk:exec", "CheckUpdateManual", 2),
+            make_exec_csharp_method("upd_chk:exec", "CheckUpdateManual", 0),
         ],
         triggers=[make_cmd_trigger("upd_chk", cmd_update["id"])],
     )
@@ -357,9 +289,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
         det_id("action:update_download"),
         "[COUNTER] - Update Download",
         [
-            make_run_action("upd_dl:lang", SETTINGS_LANGUAGE_ACTION_ID, 0),
-            make_run_action("upd_dl:cfg", SETTINGS_CONFIG_ACTION_ID, 1),
-            make_exec_csharp_method("upd_dl:exec", "DownloadUpdate", 2),
+            make_exec_csharp_method("upd_dl:exec", "DownloadUpdate", 0),
         ],
         triggers=[make_cmd_trigger("upd_dl", cmd_get_update["id"])],
     )
@@ -373,9 +303,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
                 "Optional: Add trigger 'Core -> System -> Streamer.bot Started' to check for updates automatically on startup.",
                 0,
             ),
-            make_run_action("startup:lang", SETTINGS_LANGUAGE_ACTION_ID, 1),
-            make_run_action("startup:cfg", SETTINGS_CONFIG_ACTION_ID, 2),
-            make_exec_csharp_method("startup:exec", "CheckForUpdate", 3),
+            make_exec_csharp_method("startup:exec", "CheckForUpdate", 1),
         ],
         triggers=[],
     )
@@ -387,7 +315,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
             make_set_arg("ex_fail:def_act", "COUNTER_default_action", "+", 0),
             make_set_arg("ex_fail:plus_r", "COUNTER_plus_min_rights", "User", 1),
         ],
-        index=3,
+        index=1,
         color="#FF8800",
         enabled=False,
     )
@@ -396,19 +324,17 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
         det_id("action:example_fail"),
         "[COUNTER] - Example - Fail",
         [
-            make_run_action("ex_fail:lang", SETTINGS_LANGUAGE_ACTION_ID, 0),
-            make_run_action("ex_fail:cfg", SETTINGS_CONFIG_ACTION_ID, 1),
             make_comment(
                 "ex_fail:hint_override",
                 "Duplicate this Action + Command for any new counter (e.g. !deaths, !wins, !aces). Enable the group below to override rights for this counter only.",
-                2,
+                0,
             ),
             grp_override_example,
-            make_exec_csharp_method("ex_fail:exec", "Execute", 4),
+            make_exec_csharp_method("ex_fail:exec", "Execute", 2),
             make_comment(
                 "ex_fail:hint_post",
                 "Sub-actions below only run on 'status' or '+/-/=' (not on create/delete/show/hide/error). Available args: %COUNTER_Name%, %COUNTER_Amount%, %COUNTER_Visible%, %COUNTER_Type%, %COUNTER_Category%",
-                5,
+                3,
             ),
         ],
         triggers=[make_cmd_trigger("ex_fail", cmd_example_fail["id"])],
@@ -419,15 +345,14 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
             "name": "Counter System (sbot_counter) - Full Setup",
             "author": "NEoShadow02",
             "version": version,
-            "description": "Category-aware Streamer.bot Counter System with 8 languages (+ custom), role permissions, WebSocket events & GitHub Releases auto-updater.",
+            "description": "Category-aware Streamer.bot Counter System with WPF Dark-Mode Settings GUI, 8 languages (+ custom), role permissions, WebSocket events & Dual-Channel GitHub auto-updater.",
             "autoRunAction": None,
             "minimumVersion": None,
         },
         "data": {
             "actions": [
                 core_action,
-                settings_config,
-                settings_lang,
+                action_settings_gui,
                 action_update_check,
                 action_update_download,
                 action_startup_update,
@@ -485,7 +410,7 @@ def decode_sb(sb_str: str) -> dict:
     return json.loads(gzip.decompress(raw[4:]).decode("utf-8"))
 
 
-def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_version: str):
+def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_version: str, is_update_only: bool):
     if not sb_str.startswith("U0JBRR+LCAAAAAAA"):
         raise AssertionError(f"{name}: missing deterministic U0JBRR+LCAAAAAAA prefix")
 
@@ -502,6 +427,19 @@ def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_ve
     timer_ids = {t["id"] for t in data["timers"]}
     csharp_ids = set()
 
+    if is_update_only:
+        assert len(data["actions"]) == 1, f"{name}: update.sb must contain exactly 1 action"
+        assert len(data["commands"]) == 0, f"{name}: update.sb must contain 0 commands"
+        assert len(data["timers"]) == 0, f"{name}: update.sb must contain 0 timers"
+        assert len(data["queues"]) == 0, f"{name}: update.sb must contain 0 queues"
+    else:
+        gui_actions = [a for a in data["actions"] if a.get("name") == "[COUNTER] - Settings - Open GUI"]
+        assert len(gui_actions) == 1, f"{name}: missing '[COUNTER] - Settings - Open GUI' action"
+        gui_trigs = gui_actions[0].get("triggers", [])
+        assert any(t.get("type") == 702 and t.get("enabled") is True for t in gui_trigs), (
+            f"{name}: Open GUI action missing enabled test trigger (type 702)"
+        )
+
     def collect_csharp(subs):
         for s in subs:
             if s.get("type") == 99999:
@@ -513,6 +451,7 @@ def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_ve
                 collect_csharp(s["subActions"])
 
     for a in data["actions"]:
+        assert isinstance(a.get("collapsedGroups"), list), f"{name}: action '{a.get('name')}' missing collapsedGroups[]"
         assert a["queue"] in queue_ids, f"{name}: dangling queue {a['queue']}"
         collect_csharp(a["subActions"])
 
@@ -534,11 +473,9 @@ def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_ve
                 assert tr["timerId"] in timer_ids, f"{name}: dangling timerId {tr['timerId']}"
         check_refs(a["subActions"])
 
-    # Secret & PII scan on decoded JSON (skip C# code itself for the literal "Bearer " header construction)
     decoded_no_code = json.dumps(obj, ensure_ascii=False)
     for pat in FORBIDDEN_PATTERNS:
         if pat == r"Bearer ":
-            # Only flag Bearer outside byteCode
             obj_copy = json.loads(decoded_no_code)
             for a in obj_copy["data"]["actions"]:
                 for s in a["subActions"]:
@@ -570,15 +507,31 @@ def sync_readme(import_sb: str):
     if updated != content:
         README_PATH.write_text(updated, encoding="utf-8")
         print("Updated inline import.sb block in README.md.")
-    # Verify exact match
     m = pattern.search(README_PATH.read_text(encoding="utf-8"))
     assert m and m.group(2).strip() == import_sb, "README.md import block mismatch!"
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Build and verify sbot_counter .sb packages")
+    parser.add_argument("--verify", action="store_true", help="Only verify existing packages without overwriting")
+    args = parser.parse_args()
+
     main_cs_bytes = MAIN_CS_PATH.read_bytes()
     main_cs_text = main_cs_bytes.decode("utf-8")
     version = extract_script_version(main_cs_text)
+
+    verify_xaml_and_cs(main_cs_text)
+
+    if args.verify:
+        import_sb = IMPORT_SB_PATH.read_text(encoding="ascii").strip()
+        update_sb = UPDATE_SB_PATH.read_text(encoding="ascii").strip()
+        verify_package("import.sb", import_sb, main_cs_bytes, version, is_update_only=False)
+        verify_package("update.sb", update_sb, main_cs_bytes, version, is_update_only=True)
+        content = README_PATH.read_text(encoding="utf-8")
+        m = re.search(r"<!-- IMPORT_SB_START -->\s*```text\s*(.*?)\s*```\s*<!-- IMPORT_SB_END -->", content, re.DOTALL)
+        assert m and m.group(1).strip() == import_sb, "README.md import block mismatch!"
+        print(f"OK: Verified XAML, import.sb ({len(import_sb)} chars), update.sb ({len(update_sb)} chars), and README.md for v{version}.")
+        return
 
     import_obj, update_obj = build_import_and_update_packages(main_cs_bytes, version)
     import_sb = encode_sb(import_obj)
@@ -587,15 +540,8 @@ def main():
     IMPORT_SB_PATH.write_text(import_sb + "\n", encoding="ascii")
     UPDATE_SB_PATH.write_text(update_sb + "\n", encoding="ascii")
 
-    verify_package("import.sb", import_sb, main_cs_bytes, version)
-    verify_package("update.sb", update_sb, main_cs_bytes, version)
-
-    # Verify update.sb strictly contains ONLY the Core Engine action
-    upd_decoded = decode_sb(update_sb)
-    assert len(upd_decoded["data"]["actions"]) == 1, "update.sb must contain exactly 1 action"
-    assert len(upd_decoded["data"]["commands"]) == 0, "update.sb must contain 0 commands"
-    assert len(upd_decoded["data"]["timers"]) == 0, "update.sb must contain 0 timers"
-    assert len(upd_decoded["data"]["queues"]) == 0, "update.sb must contain 0 queues"
+    verify_package("import.sb", import_sb, main_cs_bytes, version, is_update_only=False)
+    verify_package("update.sb", update_sb, main_cs_bytes, version, is_update_only=True)
 
     sync_readme(import_sb)
 

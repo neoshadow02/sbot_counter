@@ -1,6 +1,8 @@
 # Streamer.bot Plugin Runtime & Private Repo Tokens (NEVER commit!)
 plugins/
 github_token.txt
+settings.json
+*_jwt.txt
 
 # .NET / C# Build & Test Artifacts
 bin/
