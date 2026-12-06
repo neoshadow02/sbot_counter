@@ -2161,8 +2161,8 @@ public class CPHInline
         if (lat > cur) return true;
         if (lat == cur)
         {
-            bool currentIsPre = !string.IsNullOrEmpty(currentRaw) && currentRaw.IndexOf('-', StringComparison.Ordinal) >= 0;
-            bool latestIsPre = !string.IsNullOrEmpty(latestRaw) && latestRaw.IndexOf('-', StringComparison.Ordinal) >= 0;
+            bool currentIsPre = !string.IsNullOrEmpty(currentRaw) && currentRaw.IndexOf("-", StringComparison.Ordinal) >= 0;
+            bool latestIsPre = !string.IsNullOrEmpty(latestRaw) && latestRaw.IndexOf("-", StringComparison.Ordinal) >= 0;
             if (currentIsPre && !latestIsPre) return true;
         }
         return false;
