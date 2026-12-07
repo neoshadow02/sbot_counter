@@ -176,7 +176,7 @@ def make_exec_csharp_method(key: str, method: str, index: int, parent_id=None) -
     }
 
 
-def make_command(key: str, name: str, cmd: str, group: str = "[COUNTER]", enabled: bool = True) -> dict:
+def make_command(key: str, name: str, cmd: str, group: str = "[sbot_counter] Counter", enabled: bool = True) -> dict:
     return {
         "id": det_id(f"cmd:{key}"),
         "name": name,
@@ -222,7 +222,7 @@ def make_test_trigger(key: str, enabled: bool = True) -> dict:
     }
 
 
-def make_action(action_id: str, name: str, sub_actions: list, triggers: list = None, group: str = "[COUNTER]") -> dict:
+def make_action(action_id: str, name: str, sub_actions: list, triggers: list = None, group: str = "[sbot_counter] Counter - Core") -> dict:
     return {
         "id": action_id,
         "queue": DEFAULT_QUEUE_ID,
@@ -257,7 +257,7 @@ def build_core_action(main_cs_bytes: bytes) -> dict:
         "enabled": True,
         "index": 0,
     }
-    return make_action(CORE_ACTION_ID, "[COUNTER] - Core Engine", [csharp_sub])
+    return make_action(CORE_ACTION_ID, "[Counter] - Core - Main Engine", [csharp_sub], group="[sbot_counter] Counter - Core")
 
 
 def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
@@ -265,11 +265,12 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
 
     action_settings_gui = make_action(
         det_id("action:settings_open_gui"),
-        "[COUNTER] - Settings - Open GUI",
+        "[Counter] - Settings GUI - Open GUI",
         [
             make_exec_csharp_method("settings_gui:exec", "OpenSettingsGui", 0),
         ],
         triggers=[make_test_trigger("settings_gui:test", enabled=True)],
+        group="[sbot_counter] Counter - Settings GUI",
     )
 
     cmd_update = make_command("update", "[COUNTER] Update Check", "!counterUpdate")
@@ -278,25 +279,27 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
 
     action_update_check = make_action(
         det_id("action:update_check"),
-        "[COUNTER] - Update Check",
+        "[Counter] - Core - Update Check (!counterUpdate)",
         [
             make_exec_csharp_method("upd_chk:exec", "CheckUpdateManual", 0),
         ],
         triggers=[make_cmd_trigger("upd_chk", cmd_update["id"])],
+        group="[sbot_counter] Counter - Core",
     )
 
     action_update_download = make_action(
         det_id("action:update_download"),
-        "[COUNTER] - Update Download",
+        "[Counter] - Core - Update Download (!counterGetUpdate)",
         [
             make_exec_csharp_method("upd_dl:exec", "DownloadUpdate", 0),
         ],
         triggers=[make_cmd_trigger("upd_dl", cmd_get_update["id"])],
+        group="[sbot_counter] Counter - Core",
     )
 
     action_startup_update = make_action(
         det_id("action:startup_update"),
-        "[COUNTER] - Startup Update Check",
+        "[Counter] - Core - Startup Update Check",
         [
             make_comment(
                 "startup:info",
@@ -306,6 +309,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
             make_exec_csharp_method("startup:exec", "CheckForUpdate", 1),
         ],
         triggers=[],
+        group="[sbot_counter] Counter - Core",
     )
 
     grp_override_example = make_group(
@@ -322,7 +326,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
 
     action_example_fail = make_action(
         det_id("action:example_fail"),
-        "[COUNTER] - Example - Fail",
+        "[Counter] - Fail",
         [
             make_comment(
                 "ex_fail:hint_override",
@@ -338,6 +342,7 @@ def build_import_and_update_packages(main_cs_bytes: bytes, version: str):
             ),
         ],
         triggers=[make_cmd_trigger("ex_fail", cmd_example_fail["id"])],
+        group="[sbot_counter] Counter - Examples",
     )
 
     import_obj = {
@@ -433,8 +438,8 @@ def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_ve
         assert len(data["timers"]) == 0, f"{name}: update.sb must contain 0 timers"
         assert len(data["queues"]) == 0, f"{name}: update.sb must contain 0 queues"
     else:
-        gui_actions = [a for a in data["actions"] if a.get("name") == "[COUNTER] - Settings - Open GUI"]
-        assert len(gui_actions) == 1, f"{name}: missing '[COUNTER] - Settings - Open GUI' action"
+        gui_actions = [a for a in data["actions"] if a.get("name") == "[Counter] - Settings GUI - Open GUI"]
+        assert len(gui_actions) == 1, f"{name}: missing '[Counter] - Settings GUI - Open GUI' action"
         gui_trigs = gui_actions[0].get("triggers", [])
         assert any(t.get("type") == 702 and t.get("enabled") is True for t in gui_trigs), (
             f"{name}: Open GUI action missing enabled test trigger (type 702)"
