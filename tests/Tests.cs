@@ -17,6 +17,13 @@ public class MockTwitchUserInfoEx : MockTwitchUserInfo
     public string Game { get; set; }
 }
 
+public class MockGlobalVariableValue
+{
+    public string VariableName { get; set; }
+    public object Value { get; set; }
+    public DateTime LastWrite { get; set; }
+}
+
 public class MockCPH
 {
     public Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -58,6 +65,22 @@ public class MockCPH
             return (T)Convert.ChangeType(val, typeof(T));
         }
         return default(T);
+    }
+
+    public List<MockGlobalVariableValue> GetGlobalVarValues(bool persisted = true)
+    {
+        var store = persisted ? GlobalPersisted : GlobalTemp;
+        var list = new List<MockGlobalVariableValue>();
+        foreach (var kv in store)
+        {
+            list.Add(new MockGlobalVariableValue
+            {
+                VariableName = kv.Key,
+                Value = kv.Value,
+                LastWrite = DateTime.UtcNow
+            });
+        }
+        return list;
     }
 
     public void SetGlobalVar(string varName, object value, bool persisted = true)
@@ -157,6 +180,8 @@ public class TestableCounter : CPHInline
     public bool CallSaveSettings(CounterSettings s) { return SaveSettings(s); }
     public bool CallHasLegacySettings() { return HasLegacySettings(); }
     public string CallBuildSettingsXaml() { return BuildSettingsXaml(); }
+    public int CallDiscoverAndSyncKnownCounters() { return DiscoverAndSyncKnownCounters(); }
+    public List<string> CallGetKnownCounterVarNames() { return GetKnownCounterVarNames(); }
 }
 
 public static class Program
@@ -274,6 +299,7 @@ public static class Program
             TestLegacyMigrationAndHasLegacySettings();
             TestDualChannelUpdaterDevUpgradeAndRollback(importSb, updateSb);
             TestCounterRegistryAndXamlValidation(mainCsText);
+            TestAutoDiscoverCountersFromGlobals();
 
             Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -911,5 +937,47 @@ public static class Program
         {
             Assert(xaml.Contains("x:Name=\"" + requiredNames[i] + "\""), "XAML defines x:Name=\"" + requiredNames[i] + "\"");
         }
+    }
+
+    private static void TestAutoDiscoverCountersFromGlobals()
+    {
+        // 1. Pre-existing COUNTER_* GlobalVars (e.g. from v1.0.x) without SBOT_COUNTER_known_counters
+        var bot = NewBot();
+        bot.CPH.SetGlobalVar("COUNTER_fail", "{\"Visible\":true,\"Name\":\"fail\",\"Type\":\"Global\",\"Category\":\"General\",\"Amount\":7}", true);
+        bot.CPH.SetGlobalVar("COUNTER_deaths_Valorant", "{\"Visible\":false,\"Name\":\"deaths\",\"Type\":\"Specific\",\"Category\":\"Valorant\",\"Amount\":12}", true);
+        bot.CPH.SetGlobalVar("COUNTER_unrelated_string", "not a json counter", true);
+        bot.CPH.SetGlobalVar("COUNTER_unrelated_json", "{\"Foo\":\"Bar\"}", true);
+        bot.CPH.SetGlobalVar("some_other_var", 42, true);
+        bot.CPH.Logs.Clear();
+
+        int found = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(found == 2, "auto-discovers exactly 2 valid COUNTER_* GlobalVars");
+
+        List<string> known = bot.CallGetKnownCounterVarNames();
+        Assert(known.Count == 2, "registry contains 2 counters after auto-discovery");
+        Assert(known.Contains("COUNTER_fail"), "registry contains COUNTER_fail");
+        Assert(known.Contains("COUNTER_deaths_Valorant"), "registry contains COUNTER_deaths_Valorant");
+        Assert(!known.Contains("COUNTER_unrelated_string"), "non-JSON COUNTER_* var is ignored");
+        Assert(!known.Contains("COUNTER_unrelated_json"), "non-counter JSON COUNTER_* var is ignored");
+        Assert(bot.CPH.Logs.Count == 0, "non-JSON COUNTER_* var causes no warning log spam");
+
+        // 2. Second run is idempotent (0 newly added)
+        int secondRun = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(secondRun == 0, "second auto-discovery run is idempotent (0 new)");
+
+        // 3. Externally removed counter is pruned from registry on next sync
+        bot.CPH.UnsetGlobalVar("COUNTER_fail", true);
+        int afterPrune = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(afterPrune == 0, "pruning returns 0 newly added");
+        List<string> knownAfterPrune = bot.CallGetKnownCounterVarNames();
+        Assert(knownAfterPrune.Count == 1 && knownAfterPrune[0] == "COUNTER_deaths_Valorant", "deleted external counter is pruned from registry");
+
+        // 4. First LoadSettings() auto-discovers existing counters even when no legacy settings exist
+        var botFresh = NewBot();
+        botFresh.CPH.SetGlobalVar("COUNTER_wins", "{\"Visible\":true,\"Name\":\"wins\",\"Type\":\"Global\",\"Category\":\"General\",\"Amount\":3}", true);
+        botFresh.CallLoadSettings(forceReload: true);
+        List<string> knownFromLoad = botFresh.CallGetKnownCounterVarNames();
+        Assert(knownFromLoad.Count == 1 && knownFromLoad[0] == "COUNTER_wins", "LoadSettings auto-discovers existing COUNTER_* GlobalVars");
+        Assert(!File.Exists(botFresh.CallGetSettingsFilePath()), "LoadSettings does not create settings.json when only counters exist and no legacy settings");
     }
 }

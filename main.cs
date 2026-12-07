@@ -1540,15 +1540,20 @@ public class CPHInline
             }
 
             CounterSettings defaults = new CounterSettings();
+            int discoveredCounters = DiscoverAndSyncKnownCounters();
             if (HasLegacySettings())
             {
                 ApplyLegacySettingsTo(defaults);
                 try
                 {
                     SaveSettingsInternal(defaults, createBackup: false);
-                    CPH.LogInfo($"{LogTag} Migrated legacy GlobalVars to settings.json.");
+                    CPH.LogInfo($"{LogTag} Migrated legacy GlobalVars to settings.json (discovered counters: {discoveredCounters}).");
                 }
                 catch { }
+            }
+            else if (discoveredCounters > 0)
+            {
+                CPH.LogInfo($"{LogTag} Auto-discovered {discoveredCounters} existing counter(s) from Streamer.bot GlobalVars.");
             }
             CachedSettings = NormalizeSettings(defaults);
             CachedSettingsPath = path;
@@ -1825,7 +1830,7 @@ public class CPHInline
         RegisterKnownCounter(varName);
     }
 
-    private List<string> GetKnownCounterVarNames()
+    protected List<string> GetKnownCounterVarNames()
     {
         var result = new List<string>();
         try
@@ -1852,6 +1857,84 @@ public class CPHInline
         }
         catch { }
         return result;
+    }
+
+    private bool IsValidCounterData(Dictionary<string, object> data)
+    {
+        if (data == null || data.Count == 0) return false;
+        return data.ContainsKey("Name") || data.ContainsKey("Amount");
+    }
+
+    protected int DiscoverAndSyncKnownCounters()
+    {
+        int newlyAdded = 0;
+        try
+        {
+            List<string> existing = GetKnownCounterVarNames();
+            var existingSet = new HashSet<string>(existing, StringComparer.Ordinal);
+            var merged = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < existing.Count; i++)
+            {
+                string key = existing[i];
+                if (IsValidCounterData(GetCounter(key)))
+                    merged.Add(key);
+            }
+
+            var allGlobals = CPH.GetGlobalVarValues(true);
+            if (allGlobals != null)
+            {
+                foreach (var gv in allGlobals)
+                {
+                    if (gv == null) continue;
+                    string varName = gv.VariableName;
+                    if (string.IsNullOrEmpty(varName) ||
+                        varName.Length <= CounterDataPrefix.Length ||
+                        !varName.StartsWith(CounterDataPrefix, StringComparison.Ordinal))
+                        continue;
+
+                    if (merged.Contains(varName))
+                        continue;
+
+                    string rawVal = CPH.GetGlobalVar<string>(varName, true);
+                    if (string.IsNullOrWhiteSpace(rawVal) ||
+                        !rawVal.TrimStart().StartsWith("{", StringComparison.Ordinal))
+                        continue;
+
+                    Dictionary<string, object> parsed = GetCounter(varName);
+                    if (IsValidCounterData(parsed))
+                    {
+                        merged.Add(varName);
+                        if (!existingSet.Contains(varName))
+                            newlyAdded++;
+                    }
+                }
+            }
+
+            var finalList = new List<string>(merged);
+            finalList.Sort(StringComparer.OrdinalIgnoreCase);
+
+            bool changed = finalList.Count != existing.Count;
+            if (!changed)
+            {
+                for (int i = 0; i < finalList.Count; i++)
+                {
+                    if (!string.Equals(finalList[i], existing[i], StringComparison.Ordinal))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (changed)
+                SetVar(VarKnownCounters, JsonConvert.SerializeObject(finalList));
+        }
+        catch (Exception ex)
+        {
+            LogDebug($"DiscoverAndSyncKnownCounters skipped: {ex.Message}");
+        }
+        return newlyAdded;
     }
 
     private void RegisterKnownCounter(string varName)
@@ -3054,19 +3137,16 @@ public class CPHInline
         };
         try
         {
-            string rawKnown = GetGlobalStringRaw(VarKnownCounters);
-            if (!string.IsNullOrWhiteSpace(rawKnown))
+            DiscoverAndSyncKnownCounters();
+            List<string> known = GetKnownCounterVarNames();
+            var seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < known.Count; i++)
             {
-                List<string> known = JsonConvert.DeserializeObject<List<string>>(rawKnown);
-                if (known != null)
+                string ck = known[i];
+                if (!string.IsNullOrWhiteSpace(ck) && !seen.ContainsKey(ck))
                 {
-                    var seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < known.Count; i++)
-                    {
-                        string ck = known[i];
-                        if (!string.IsNullOrWhiteSpace(ck) && !seen.ContainsKey(ck)) { seen[ck] = true;
-                            list.Add(new PluginVarDescriptor(ck, "Aktive Counter", "string", "{}", "Counter-Daten & Werte (JSON)")); }
-                    }
+                    seen[ck] = true;
+                    list.Add(new PluginVarDescriptor(ck, "Aktive Counter", "string", "{}", "Counter-Daten & Werte (JSON)"));
                 }
             }
         }
@@ -3838,7 +3918,7 @@ public class CPHInline
                 <TextBox x:Name=""TxtScanCat"" Grid.Column=""2"" Style=""{StaticResource DarkTextBox}"" ToolTip=""Kategorie (leer = Global)""/>
                 <Button x:Name=""BtnScanCounter"" Grid.Column=""4"" Content=""🔎 Suchen"" Style=""{StaticResource DarkButton}"" Padding=""10,5""/>
               </Grid>
-              <TextBlock Text=""Tipp: Bereits vor v2.0 angelegte Counter einmal über Namen (+ Kategorie) suchen, falls noch nicht gelistet."" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,10""/>
+              <TextBlock Text=""Tipp: Bestehende COUNTER_*-GlobalVars werden automatisch erkannt. Optional gezielt nach Name (+ Kategorie) suchen."" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,10""/>
 
               <Grid Margin=""0,0,0,8"">
                 <Grid.ColumnDefinitions>
@@ -4604,6 +4684,7 @@ public class CPHInline
                 listCounters.Items.Clear();
                 displayedCounterVarNames.Clear();
 
+                DiscoverAndSyncKnownCounters();
                 List<string> known = GetKnownCounterVarNames();
                 for (int i = 0; i < known.Count; i++)
                 {
@@ -5299,20 +5380,44 @@ public class CPHInline
 
         btnMigrate.Click += delegate
         {
-            if (!HasLegacySettings())
+            bool hasLegacyCfg = HasLegacySettings();
+            int discoveredCounters = DiscoverAndSyncKnownCounters();
+            int totalCounters = GetKnownCounterVarNames().Count;
+
+            if (!hasLegacyCfg && discoveredCounters == 0)
             {
-                setStatus("Keine alten v1.0.2-Einstellungen vorhanden.", brush(245, 158, 11));
-                MessageBox.Show(win, "Es wurden keine alten v1.0.2-Einstellungen in Streamer.bot GlobalVars gefunden.\nDeine aktuelle settings.json wurde nicht verändert.", "Migration aus v1.0.2", MessageBoxButton.OK, MessageBoxImage.Information);
+                refreshCounterList(getSelectedCounterVarName());
+                refreshPluginVarsList(true);
+                refreshLiveStatus();
+                string infoMsg = totalCounters > 0
+                    ? $"Es wurden keine alten v1.0.2-Einstellungen oder neuen Counter gefunden.\nAlle {totalCounters} vorhandenen Counter sind bereits registriert; deine settings.json wurde nicht verändert."
+                    : "Es wurden keine alten v1.0.2-Einstellungen oder bestehenden Counter in Streamer.bot GlobalVars gefunden.\nDeine aktuelle settings.json wurde nicht verändert.";
+                setStatus("Keine neuen Legacy-Daten vorhanden.", brush(245, 158, 11));
+                MessageBox.Show(win, infoMsg, "Migration aus v1.0.2", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            CounterSettings mig = working.Clone();
-            ApplyLegacySettingsTo(mig);
-            SaveSettings(mig);
-            working = mig.Clone();
+            if (hasLegacyCfg)
+            {
+                CounterSettings mig = working.Clone();
+                ApplyLegacySettingsTo(mig);
+                SaveSettings(mig);
+                working = mig.Clone();
+            }
+
             bindToUi(working);
-            setStatus("v1.0.2-Migration abgeschlossen.", brush(34, 197, 94));
-            MessageBox.Show(win, "Vorhandene v1.0.2-Werte wurden erfolgreich in settings.json übernommen.", "Migration abgeschlossen", MessageBoxButton.OK, MessageBoxImage.Information);
+            refreshPluginVarsList(true);
+
+            string summary;
+            if (hasLegacyCfg && discoveredCounters > 0)
+                summary = $"Vorhandene v1.0.2-Einstellungen wurden in settings.json übernommen und {discoveredCounters} bestehende Counter aus GlobalVars erkannt (gesamt: {totalCounters}).";
+            else if (hasLegacyCfg)
+                summary = $"Vorhandene v1.0.2-Einstellungen wurden erfolgreich in settings.json übernommen (registrierte Counter: {totalCounters}).";
+            else
+                summary = $"{discoveredCounters} bestehende Counter wurden aus Streamer.bot GlobalVars erkannt und geladen (gesamt: {totalCounters}).\nDeine settings.json wurde nicht verändert.";
+
+            setStatus($"Legacy-Migration abgeschlossen ({discoveredCounters} neue Counter).", brush(34, 197, 94));
+            MessageBox.Show(win, summary, "Migration abgeschlossen", MessageBoxButton.OK, MessageBoxImage.Information);
         };
 
         btnClearPendingDeletes.Click += delegate
