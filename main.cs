@@ -139,6 +139,7 @@ public class CPHInline
         "counterMsgStatus",
         "counterMsgUpdated",
         "counterMsgVisibilityChanged",
+        "counterMsgVisibilityChangedAll",
         "counterMsgStateVisible",
         "counterMsgStateHidden",
         "counterMsgCreated",
@@ -299,6 +300,16 @@ public class CPHInline
                     return HandleCreate(counterName, parts, twitchCategory, lang, settings);
                 }
 
+                // 2. SHOW / HIDE (supports current default, explicit category, 'global'/'general', or 'all'/'alle')
+                if (string.Equals(firstArg, "show", StringComparison.OrdinalIgnoreCase))
+                {
+                    return HandleVisibility(counterName, parts, true, twitchCategory, lang, settings);
+                }
+                if (string.Equals(firstArg, "hide", StringComparison.OrdinalIgnoreCase))
+                {
+                    return HandleVisibility(counterName, parts, false, twitchCategory, lang, settings);
+                }
+
                 // Resolve existing counter (Specific for current category first, then Global)
                 string targetVarName = ResolveVarName(counterName, twitchCategory, out Dictionary<string, object> counter);
                 if (counter == null || string.IsNullOrEmpty(targetVarName))
@@ -309,7 +320,7 @@ public class CPHInline
                     return false;
                 }
 
-                // 2. STATUS
+                // 3. STATUS
                 if (string.Equals(firstArg, "status", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(firstArg))
                 {
                     SetOutputArguments(counter);
@@ -322,26 +333,10 @@ public class CPHInline
                     return true;
                 }
 
-                // 3. DELETE (Two-step confirmation with expiry)
+                // 4. DELETE (Two-step confirmation with expiry)
                 if (string.Equals(firstArg, "delete", StringComparison.OrdinalIgnoreCase))
                 {
                     return HandleDelete(targetVarName, counterName, counter, lang, settings);
-                }
-
-                // 4. SHOW / HIDE
-                if (string.Equals(firstArg, "show", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!CheckPermission("COUNTER_show_min_rights", settings.ShowMinRights, lang)) return false;
-                    SetVisibility(targetVarName, counterName, counter, true, lang);
-                    SetOutputArguments(counter);
-                    return false;
-                }
-                if (string.Equals(firstArg, "hide", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!CheckPermission("COUNTER_hide_min_rights", settings.HideMinRights, lang)) return false;
-                    SetVisibility(targetVarName, counterName, counter, false, lang);
-                    SetOutputArguments(counter);
-                    return false;
                 }
 
                 // 5. MATH OPERATORS (+, -, =)
@@ -413,6 +408,131 @@ public class CPHInline
             .Replace("%category%", category)
             .Replace("%amount%", "0"));
         return false; // Stop downstream sub-actions (e.g. sound/notification) on create
+    }
+
+    private bool HandleVisibility(string counterName, string[] parts, bool visible, string twitchCategory, string lang, CounterSettings settings)
+    {
+        string permArg = visible ? "COUNTER_show_min_rights" : "COUNTER_hide_min_rights";
+        string permDefault = visible ? settings.ShowMinRights : settings.HideMinRights;
+        if (!CheckPermission(permArg, permDefault, lang))
+            return false;
+
+        string explicitTarget = parts.Length > 1
+            ? string.Join(" ", parts, 1, parts.Length - 1).Trim()
+            : "";
+
+        // 1. Default (no parameter): current Twitch category first, fallback to Global
+        if (string.IsNullOrEmpty(explicitTarget))
+        {
+            string resolvedVar = ResolveVarName(counterName, twitchCategory, out Dictionary<string, object> resolvedCounter);
+            if (resolvedCounter == null || string.IsNullOrEmpty(resolvedVar))
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", twitchCategory));
+                return false;
+            }
+
+            SetVisibility(resolvedVar, counterName, resolvedCounter, visible, lang);
+            SetOutputArguments(resolvedCounter);
+            return false;
+        }
+
+        // 2. All variants of this counter (Global + all Specific categories)
+        if (string.Equals(explicitTarget, "all", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(explicitTarget, "alle", StringComparison.OrdinalIgnoreCase))
+        {
+            List<KeyValuePair<string, Dictionary<string, object>>> matches = FindAllCountersForName(counterName);
+            if (matches.Count == 0)
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", explicitTarget));
+                return false;
+            }
+
+            string currentSpecVar = BuildVarName(counterName, "Specific", twitchCategory);
+            string globalVar = BuildVarName(counterName, "Global", "General");
+            Dictionary<string, object> preferredOutput = null;
+            Dictionary<string, object> globalOutput = null;
+
+            for (int i = 0; i < matches.Count; i++)
+            {
+                string varName = matches[i].Key;
+                Dictionary<string, object> data = matches[i].Value;
+                data["Visible"] = visible;
+                SaveCounter(varName, data);
+                BroadcastCounterEvent("visibility", data);
+
+                if (string.Equals(varName, currentSpecVar, StringComparison.OrdinalIgnoreCase))
+                    preferredOutput = data;
+                else if (string.Equals(varName, globalVar, StringComparison.OrdinalIgnoreCase))
+                    globalOutput = data;
+            }
+
+            SetOutputArguments(preferredOutput ?? globalOutput ?? matches[0].Value);
+
+            string stateText = visible ? Msg("counterMsgStateVisible", lang) : Msg("counterMsgStateHidden", lang);
+            SafeSendMessage(Msg("counterMsgVisibilityChangedAll", lang)
+                .Replace("%name%", counterName)
+                .Replace("%count%", matches.Count.ToString(CultureInfo.InvariantCulture))
+                .Replace("%state%", stateText));
+            return false;
+        }
+
+        // 3. Explicit Global counter
+        if (string.Equals(explicitTarget, "global", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(explicitTarget, "general", StringComparison.OrdinalIgnoreCase))
+        {
+            string globalVarName = BuildVarName(counterName, "Global", "General");
+            Dictionary<string, object> globalCounter = GetCounter(globalVarName);
+            if (globalCounter == null)
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", "General"));
+                return false;
+            }
+
+            SetVisibility(globalVarName, counterName, globalCounter, visible, lang);
+            SetOutputArguments(globalCounter);
+            return false;
+        }
+
+        // 4. Explicit category-specific counter (exact lookup + case-insensitive fallback)
+        string targetCategory = TruncateString(explicitTarget, MaxCategoryLength);
+        string specificVarName = BuildVarName(counterName, "Specific", targetCategory);
+        Dictionary<string, object> specificCounter = GetCounter(specificVarName);
+        string matchedVarName = specificVarName;
+
+        if (specificCounter == null)
+        {
+            List<KeyValuePair<string, Dictionary<string, object>>> allForName = FindAllCountersForName(counterName);
+            for (int i = 0; i < allForName.Count; i++)
+            {
+                string candidateVar = allForName[i].Key;
+                Dictionary<string, object> candidateData = allForName[i].Value;
+                if (string.Equals(candidateVar, specificVarName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(GetCounterField(candidateData, "Category", ""), targetCategory, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedVarName = candidateVar;
+                    specificCounter = candidateData;
+                    break;
+                }
+            }
+        }
+
+        if (specificCounter == null)
+        {
+            SafeSendMessage(Msg("counterMsgNotFound", lang)
+                .Replace("%name%", counterName)
+                .Replace("%category%", targetCategory));
+            return false;
+        }
+
+        SetVisibility(matchedVarName, counterName, specificCounter, visible, lang);
+        SetOutputArguments(specificCounter);
+        return false;
     }
 
     private bool HandleDelete(string targetVarName, string counterName, Dictionary<string, object> counter, string lang, CounterSettings settings)
@@ -1807,6 +1927,65 @@ public class CPHInline
         return null;
     }
 
+    private List<KeyValuePair<string, Dictionary<string, object>>> FindAllCountersForName(string counterName)
+    {
+        var results = new List<KeyValuePair<string, Dictionary<string, object>>>();
+        if (string.IsNullOrEmpty(counterName)) return results;
+
+        DiscoverAndSyncKnownCounters();
+
+        string globalVarName = CounterDataPrefix + counterName;
+        string specificPrefix = globalVarName + "_";
+
+        var candidates = new List<string>(GetKnownCounterVarNames());
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (!candidates.Contains(globalVarName))
+            candidates.Add(globalVarName);
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            string varName = candidates[i];
+            if (string.IsNullOrEmpty(varName) || !seen.Add(varName))
+                continue;
+
+            bool isExactGlobal = string.Equals(varName, globalVarName, StringComparison.OrdinalIgnoreCase);
+            bool hasSpecificPrefix = varName.StartsWith(specificPrefix, StringComparison.OrdinalIgnoreCase);
+            if (!isExactGlobal && !hasSpecificPrefix)
+                continue;
+
+            Dictionary<string, object> data = GetCounter(varName);
+            if (!IsValidCounterData(data))
+                continue;
+
+            // Verify JSON Name field so e.g. COUNTER_fail_hard (Name="fail_hard") never collides with 'fail'
+            string storedName = SanitizeCounterName(GetCounterField(data, "Name", ""));
+            if (!string.IsNullOrEmpty(storedName))
+            {
+                if (!string.Equals(storedName, counterName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+            else if (!isExactGlobal)
+            {
+                continue;
+            }
+
+            results.Add(new KeyValuePair<string, Dictionary<string, object>>(varName, data));
+        }
+
+        results.Sort(delegate(KeyValuePair<string, Dictionary<string, object>> a, KeyValuePair<string, Dictionary<string, object>> b)
+        {
+            bool aGlobal = string.Equals(GetCounterField(a.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
+            bool bGlobal = string.Equals(GetCounterField(b.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
+            if (aGlobal != bGlobal) return aGlobal ? -1 : 1;
+            int cmp = StringComparer.OrdinalIgnoreCase.Compare(
+                GetCounterField(a.Value, "Category", ""),
+                GetCounterField(b.Value, "Category", ""));
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.Key, b.Key);
+        });
+
+        return results;
+    }
+
     private Dictionary<string, object> GetCounter(string varName)
     {
         string rawJson = CPH.GetGlobalVar<string>(varName, true);
@@ -2603,6 +2782,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Counter '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Counter '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Counter '%name%' [%category%] ist jetzt %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Alle %count% Counter für '%name%' sind jetzt %state%.";
             case "counterMsgStateVisible": return "eingeblendet";
             case "counterMsgStateHidden": return "ausgeblendet";
             case "counterMsgCreated": return "✅ Counter '%name%' erstellt! [Typ: %type% | Kategorie: %category%]";
@@ -2635,6 +2815,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Counter '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Counter '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Counter '%name%' [%category%] is now %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ All %count% counters for '%name%' are now %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "hidden";
             case "counterMsgCreated": return "✅ Counter '%name%' created! [Type: %type% | Category: %category%]";
@@ -2667,6 +2848,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Contador '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Contador '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ El contador '%name%' [%category%] ahora está %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Todos los %count% contadores de '%name%' ahora están %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "oculto";
             case "counterMsgCreated": return "✅ ¡Contador '%name%' creado! [Tipo: %type% | Categoría: %category%]";
@@ -2699,6 +2881,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Compteur '%name%' [%category%] : %amount%";
             case "counterMsgUpdated": return "📊 Compteur '%name%' [%category%] : %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Le compteur '%name%' [%category%] est maintenant %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Les %count% compteurs pour '%name%' sont maintenant %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "masqué";
             case "counterMsgCreated": return "✅ Compteur '%name%' créé ! [Type : %type% | Catégorie : %category%]";
@@ -2731,6 +2914,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Contador '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Contador '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ O contador '%name%' [%category%] agora está %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Todos os %count% contadores de '%name%' agora estão %state%.";
             case "counterMsgStateVisible": return "visível";
             case "counterMsgStateHidden": return "oculto";
             case "counterMsgCreated": return "✅ Contador '%name%' criado! [Tipo: %type% | Categoria: %category%]";
@@ -2763,6 +2947,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Sayaç '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Sayaç '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ '%name%' [%category%] sayacı artık %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ '%name%' için tüm %count% sayaç artık %state%.";
             case "counterMsgStateVisible": return "görünür";
             case "counterMsgStateHidden": return "gizli";
             case "counterMsgCreated": return "✅ '%name%' sayacı oluşturuldu! [Tür: %type% | Kategori: %category%]";
@@ -2795,6 +2980,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Teller '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Teller '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Teller '%name%' [%category%] is nu %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Alle %count% tellers voor '%name%' zijn nu %state%.";
             case "counterMsgStateVisible": return "zichtbaar";
             case "counterMsgStateHidden": return "verborgen";
             case "counterMsgCreated": return "✅ Teller '%name%' aangemaakt! [Type: %type% | Categorie: %category%]";
@@ -2827,6 +3013,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Licznik '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Licznik '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Licznik '%name%' [%category%] jest teraz %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Wszystkie %count% liczniki dla '%name%' są teraz %state%.";
             case "counterMsgStateVisible": return "widoczny";
             case "counterMsgStateHidden": return "ukryty";
             case "counterMsgCreated": return "✅ Licznik '%name%' utworzony! [Typ: %type% | Kategoria: %category%]";
@@ -5092,7 +5279,7 @@ public class CPHInline
         string[] placeholders = new string[]
         {
             "%name%", "%category%", "%type%", "%amount%", "%oldAmount%", "%newAmount%",
-            "%state%", "%seconds%", "%action%", "%user%", "%requiredRight%",
+            "%count%", "%state%", "%seconds%", "%action%", "%user%", "%requiredRight%",
             "%currentVersion%", "%latestVersion%", "%filePath%", "%url%"
         };
         foreach (string ph in placeholders)
@@ -5131,6 +5318,7 @@ public class CPHInline
                 .Replace("%amount%", "42")
                 .Replace("%oldAmount%", "41")
                 .Replace("%newAmount%", "42")
+                .Replace("%count%", "3")
                 .Replace("%state%", "eingeblendet")
                 .Replace("%seconds%", txtDeleteConfirmSec.Text)
                 .Replace("%action%", "xyz")

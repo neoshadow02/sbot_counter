@@ -300,6 +300,7 @@ public static class Program
             TestDualChannelUpdaterDevUpgradeAndRollback(importSb, updateSb);
             TestCounterRegistryAndXamlValidation(mainCsText);
             TestAutoDiscoverCountersFromGlobals();
+            TestVisibilityTargetingCategoryGlobalAndAll();
 
             Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -979,5 +980,110 @@ public static class Program
         List<string> knownFromLoad = botFresh.CallGetKnownCounterVarNames();
         Assert(knownFromLoad.Count == 1 && knownFromLoad[0] == "COUNTER_wins", "LoadSettings auto-discovers existing COUNTER_* GlobalVars");
         Assert(!File.Exists(botFresh.CallGetSettingsFilePath()), "LoadSettings does not create settings.json when only counters exist and no legacy settings");
+    }
+
+    private static void TestVisibilityTargetingCategoryGlobalAndAll()
+    {
+        var bot = NewBot();
+        SetMod(bot.CPH);
+        bot.CPH.BroadcasterExtended.Game = "Valorant";
+
+        // Create fail (Global), fail (Valorant), fail (League of Legends), and fail_hard (Global)
+        bot.CPH.Args["command"] = "!fail";
+        bot.CPH.Args["rawInput"] = "create global";
+        bot.Execute();
+        bot.CPH.Args["rawInput"] = "create Valorant";
+        bot.Execute();
+        bot.CPH.Args["rawInput"] = "create League of Legends";
+        bot.Execute();
+
+        bot.CPH.Args["command"] = "!fail_hard";
+        bot.CPH.Args["rawInput"] = "create global";
+        bot.Execute();
+
+        // Helper to read Visible flag from persisted JSON
+        Func<string, bool> isVisible = delegate(string varName)
+        {
+            string raw = bot.CPH.GetGlobalVar<string>(varName, true);
+            return raw != null && raw.Contains("\"Visible\":true");
+        };
+
+        Assert(isVisible("COUNTER_fail") && isVisible("COUNTER_fail_Valorant") && isVisible("COUNTER_fail_League_of_Legends") && isVisible("COUNTER_fail_hard"),
+            "all 4 created counters start visible");
+
+        // 1. Default '!fail hide' (no parameter) while playing Valorant -> hides ONLY Valorant
+        bot.CPH.Args["command"] = "!fail";
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.BroadcastJsons.Clear();
+        bot.CPH.Args["rawInput"] = "hide";
+        Assert(!bot.Execute(), "hide without arg returns false");
+        Assert(!isVisible("COUNTER_fail_Valorant"), "default hide hides current category (Valorant)");
+        Assert(isVisible("COUNTER_fail"), "default hide keeps Global fail visible");
+        Assert(isVisible("COUNTER_fail_League_of_Legends"), "default hide keeps League of Legends visible");
+        Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("Valorant"), "default hide message mentions Valorant");
+
+        // 2. Explicit '!fail hide global' while playing Valorant -> hides Global without touching Valorant
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.Args["rawInput"] = "hide global";
+        Assert(!bot.Execute(), "hide global returns false");
+        Assert(!isVisible("COUNTER_fail"), "hide global hides COUNTER_fail");
+        Assert(!isVisible("COUNTER_fail_Valorant"), "Valorant remains hidden");
+        Assert(isVisible("COUNTER_fail_League_of_Legends"), "League of Legends remains visible");
+        Assert((string)bot.CPH.Args["COUNTER_Type"] == "Global", "hide global sets COUNTER_Type=Global");
+
+        // 3. Explicit multi-word case-insensitive category '!fail hide league of legends' while playing Valorant
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.Args["rawInput"] = "hide league of legends";
+        Assert(!bot.Execute(), "hide league of legends returns false");
+        Assert(!isVisible("COUNTER_fail_League_of_Legends"), "case-insensitive multi-word category hide works");
+        Assert(bot.CPH.SentMessages[0].Contains("League of Legends"), "message preserves stored category name");
+
+        // 4. Explicit '!fail show Valorant' while streaming a different category ('Just Chatting') with no counter for it
+        bot.CPH.BroadcasterExtended.Game = "Just Chatting";
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.Args["rawInput"] = "show Valorant";
+        Assert(!bot.Execute(), "show Valorant while in Just Chatting returns false");
+        Assert(isVisible("COUNTER_fail_Valorant"), "show Valorant shows Valorant even when streaming Just Chatting");
+        Assert(!isVisible("COUNTER_fail"), "Global remains hidden");
+
+        // 5. '!fail hide all' -> hides ALL 3 variants of 'fail' in one command, leaves 'fail_hard' untouched
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.BroadcastJsons.Clear();
+        bot.CPH.Args["rawInput"] = "hide all";
+        Assert(!bot.Execute(), "hide all returns false");
+        Assert(!isVisible("COUNTER_fail"), "hide all hides Global fail");
+        Assert(!isVisible("COUNTER_fail_Valorant"), "hide all hides Valorant fail");
+        Assert(!isVisible("COUNTER_fail_League_of_Legends"), "hide all hides League of Legends fail");
+        Assert(isVisible("COUNTER_fail_hard"), "hide all must NOT touch COUNTER_fail_hard (prefix collision guard)");
+        Assert(bot.CPH.BroadcastJsons.Count == 3, "hide all broadcasts 3 visibility WebSocket events");
+        Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("3") && bot.CPH.SentMessages[0].Contains("ausgeblendet"),
+            "hide all sends single summary chat message with count 3");
+
+        // 6. '!fail show alle' (German alias) -> shows ALL 3 variants of 'fail'
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.BroadcastJsons.Clear();
+        bot.CPH.Args["rawInput"] = "show alle";
+        Assert(!bot.Execute(), "show alle returns false");
+        Assert(isVisible("COUNTER_fail") && isVisible("COUNTER_fail_Valorant") && isVisible("COUNTER_fail_League_of_Legends"),
+            "show alle shows all 3 variants of fail");
+        Assert(bot.CPH.BroadcastJsons.Count == 3, "show alle broadcasts 3 visibility WebSocket events");
+        Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("3") && bot.CPH.SentMessages[0].Contains("eingeblendet"),
+            "show alle sends single summary chat message with count 3");
+
+        // 7. Unknown category -> counterMsgNotFound, no changes
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.Args["rawInput"] = "hide Elden Ring";
+        Assert(!bot.Execute(), "hide unknown category returns false");
+        Assert(bot.CPH.SentMessages.Count == 1 && bot.CPH.SentMessages[0].Contains("Elden Ring") && bot.CPH.SentMessages[0].Contains("existiert"),
+            "hide unknown category reports not found for Elden Ring");
+
+        // 8. Permission check still enforced for 'all' and explicit category
+        bot.CPH.Args.Remove("isMod");
+        SetViewer(bot.CPH);
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.Args["rawInput"] = "hide all";
+        Assert(!bot.Execute(), "viewer denied hide all");
+        Assert(bot.CPH.SentMessages[0].Contains("Berechtigung"), "viewer receives permission denied on hide all");
+        Assert(isVisible("COUNTER_fail") && isVisible("COUNTER_fail_Valorant"), "counters remain unchanged after viewer denial");
     }
 }
