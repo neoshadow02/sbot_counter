@@ -38,8 +38,8 @@ using Newtonsoft.Json.Linq;
 
 public class CPHInline
 {
-    private const string ScriptVersion = "2.0.0-dev";
-    private const string DefaultUpdateChannel = "dev";
+    private const string ScriptVersion = "2.0.0";
+    private const string DefaultUpdateChannel = "stable";
     private const string LogTag = "[Counter]";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_counter";
