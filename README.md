@@ -1,4 +1,4 @@
-# 🔢 Streamer.bot Counter System (`sbot_counter`) — v2.0 Dev-Branch
+# 🔢 Streamer.bot Counter System (`sbot_counter`)
 
 ![Streamer.bot](https://img.shields.io/badge/Streamer.bot-v1.0.7%2B-blueviolet)
 ![C#](https://img.shields.io/badge/C%23-7.3%20%2F%20.NET%204.8-blue)
@@ -6,39 +6,42 @@
 ![Version](https://img.shields.io/badge/Version-v2.0.0--dev-f59e0b)
 ![License](https://img.shields.io/badge/License-Apache--2.0-lightgrey)
 
-> ⚠️ **Entwicklungs-Branch (`dev`):** Dies ist der Test-Branch für **v2.0** mit der neuen nativen Dark-Mode WPF Settings-GUI (6 Tabs inkl. Live-Counter-Verwaltung & GitHub-Changelog) sowie dem Dual-Channel-Updater (`Stable` / `Dev` inkl. Rollback).
+> ⚠️ **Entwicklungs-Branch (`dev`):** Diese Version (`v2.0.0-dev`) enthält die native **Dark-Mode WPF Settings-GUI** (6 Tabs inkl. Live-Counter-Verwaltung, Global-Variablen-Editor & GitHub-Changelog) sowie den **Dual-Channel-Updater** (`Stable` / `Dev` inkl. Rollback).
 
-Ein flexibles, kategoriebasiertes **Counter-System für Streamer.bot** (`v1.0.7+`) mit nativer **WPF Dark-Mode Settings-GUI**, **8 eingebauten Sprachen (+ `custom`)**, 5-stufigem Rechtesystem, WebSocket-Overlay-Events (`counter_update`) sowie einem gehärteten **Dual-Channel GitHub Auto-Updater** (`!counterUpdate` & `!counterGetUpdate`).
+Ein flexibles, globales & kategoriebasiertes **Counter-System für Streamer.bot** (`v1.0.7+`) mit nativer **WPF Dark-Mode Settings-GUI**, **5-stufigem Rechtesystem**, **8 eingebauten Sprachen (+ `custom`)**, **WebSocket-Overlay-Events** (`counter_update`) sowie einem gehärteten **Dual-Channel GitHub Auto-Updater** (`!counterUpdate` & `!counterGetUpdate`).
 
 ---
 
-## ✨ Highlights (v2.0)
+## ✨ Highlights
 
-- **🖥️ Native Dark-Mode WPF Settings-GUI (6 Tabs):** Alle Einstellungen bequem über ein natives Windows-Fenster konfigurieren (Rechtsklick → *Test Trigger* auf `[Counter] - Settings GUI - Open GUI`), statt verschachtelte Sub-Actions zu bearbeiten:
-  1. **Allgemein & Rechte** (Standard-Aktion, Lösch-Bestätigungsfenster Slider `5–300s`, Negative Werte erlauben, WebSocket-Events, 5-stufige Rechte-Matrix + Schnell-Presets)
-  2. **Counter-Verwaltung** (Live-Übersicht aller registrierten Counter, `+1`/`-1`/`= Setzen`/`0`/`👁️`/`🗑️`, bestehende Legacy-Counter suchen, neue Global- oder Kategorie-Counter inkl. Twitch-Kategorie-Abruf anlegen)
-  3. **Sprache & Texte** (8 Sprachen + `custom`, Vorlagen-Übernahme, 24 Message-Keys, klickbare Platzhalter-Chips & Live-Chat-Vorschau)
-  4. **Update & Kanal** (2-Spalten-Layout: `Stable` / `Dev`-Kanal umschalten, grün/rot schimmernde Status-Box, 1-Klick-Download & **Rollback auf das letzte Stable-Release**)
-  5. **System & Status** (Debug-Logging, einheitliche Ablagepfade, 1s-Live-Status, offene Lösch-Bestätigungen leeren, geprüfte v1.0.2-Migration)
-  6. **Changelog** (asynchroner GitHub-Verlauf für `Dev-Commits` & `Releases` direkt im Fenster)
-- **💾 Zentrale JSON-Persistenz & Auto-Backups:** Speichert alle Einstellungen atomar in `plugins\sbot_counter\data\settings.json` und legt bei jedem Speichern automatisch ein Backup unter `plugins\sbot_counter\data\backups\` an (Rotation der letzten 10 Backups).
-- **📋 Automatische & geprüfte v1.0.2-Migration:** Beim Upgrade von `v1.0.2` via `update.sb` werden bestehende Einstellungen automatisch einmalig in `settings.json` übernommen; die manuelle Migration prüft vorab per `HasLegacySettings()`, ob echte Legacy-Werte vorliegen.
-- **Globale & Spiel-/Kategorie-spezifische Counter (100 % abwärtskompatibel):**
-  - Counter können **Global** (`COUNTER_<name>`) oder **Specific** (`COUNTER_<name>_<Kategorie>`) angelegt werden — Overlays wie `sbot_overlay_zelda` lesen weiterhin direkt die reinen `COUNTER_*`-JSON-Variablen.
-  - Chat-Steuerung pro Counter-Command (z. B. `!fail`): `status`, `+` / `+ 5` / `+5`, `-` / `- 2` / `-2`, `= 10` / `=10`, `create`, `create global`, `create <Kategorie>`, `show`, `hide`, `delete`.
-- **Nachfolgende Sub-Actions & WebSocket-Events:**
-  - `Execute()` gibt bei `status` und `+`/`-`/`=` **`true`** zurück (Sounds, OBS-Notifications oder TTS laufen weiter) und bei `create`/`delete`/`show`/`hide`/Fehlern **`false`**.
+- **🖥️ Native Dark-Mode WPF Settings-GUI (6 Tabs):** Konfiguriere alle Einstellungen, Rechte, Counter und Chat-Texte bequem über ein natives Windows-Fenster (Rechtsklick → *Test Trigger* auf `[Counter] - Settings GUI - Open GUI`):
+  1. **`1. Allgemein & Rechte`** *(mit Sub-Navigation: **⚙️ Allgemein** für Standard-Aktion, Lösch-Bestätigungsfenster `5–300 s`, negative Werte, WebSocket-Events & 5-stufige Rechte-Matrix inkl. Schnell-Presets + **🔧 Erweitert (Variablen)** für den Live-Global-Variablen-Editor)*
+  2. **`2. Counter-Verwaltung`** *(Live-Übersicht aller Counter, gezieltes Suchen/Erkennen bestehender `COUNTER_*`-Variablen, Direkt-Steuerung mit `-1` / `+1` / `= Setzen` / `↺ Auf 0` / `👁️ Sichtbar` / `🗑️ Löschen` sowie Formular zum Anlegen neuer Global- oder Kategorie-Counter inkl. Twitch-Kategorie-Abruf)*
+  3. **`3. Sprache & Texte`** *(8 Sprachen + `custom`, Vorlagen-Übernahme, alle 24 Message-Keys, klickbare Platzhalter-Chips & Live-Chat-Vorschau)*
+  4. **`4. Update & Kanal`** *(2-Spalten-Layout: `Stable` / `Dev`-Kanal, automatischer GitHub-Abgleich mit 3-Farben-Ampel-Statusbanner, 1-Klick-Download & **Rollback auf Stable**)*
+  5. **`5. System & Status`** *(1s-Live-Status, offene Lösch-Bestätigungen leeren, `settings.json` neu laden, Debug-Logging, Ordner-Schnellzugriffe & geprüfte v1.0.2-Migration)*
+  6. **`6. Changelog`** *(asynchroner GitHub-Verlauf für `Dev-Commits` & `Releases` direkt im Fenster)*
+- **🌐 Globale & Spiel-/Kategorie-spezifische Counter (100 % Overlay-kompatibel):**
+  - Counter können **Global** (`COUNTER_<name>`) oder **Kategorie-spezifisch** (`COUNTER_<name>_<Kategorie>`) angelegt werden — Overlays wie `sbot_overlay_zelda` lesen weiterhin direkt die persistenten `COUNTER_*`-JSON-Variablen.
+  - Automatische Auflösung: Existiert für die aktuelle Twitch-Kategorie ein spezifischer Counter, wird dieser bevorzugt; andernfalls greift der globale Counter.
+- **🛡️ 5-stufiges Rechtesystem + Per-Counter-Overrides:** Feingranulare Mindeststufe (`User < Subscriber < VIP < Moderator < Broadcaster`) getrennt für `+`, `-`, `=`, `create`, `delete`, `show` und `hide` — optional pro einzelner Counter-Action per Action-Argument überschreibbar.
+- **🔊 Nachfolgende Sub-Actions & WebSocket-Events:**
+  - `Execute()` gibt bei `status` und `+`/`-`/`=` **`true`** zurück (nachfolgende Sounds, TTS, OBS-Textquellen oder Textdatei-Exports laufen automatisch weiter) und bei `create`/`delete`/`show`/`hide`/Fehlern **`false`**.
   - Output-Argumente: `%COUNTER_Name%`, `%COUNTER_Amount%`, `%COUNTER_Visible%`, `%COUNTER_Type%`, `%COUNTER_Category%`.
   - WebSocket-Event: `{"event":"counter_update","action":"update","name":"fail","amount":3,"visible":true,"type":"Specific","category":"Valorant"}`.
-- **🔄 Dual-Channel-Updater inkl. Rollback:** Wechsle direkt in der GUI (oder per `!counterGetUpdate stable` / `!counterGetUpdate dev`) zwischen stabilen Releases und dem `dev`-Branch.
+- **💾 Zentrale JSON-Persistenz, Auto-Backups & v1.0.2-Migration:** Atomares Speichern unter `plugins\sbot_counter\data\settings.json` inkl. Backup-Rotation (letzte 10 unter `data\backups\`) und automatischer einmaliger Migration beim Upgrade von `v1.0.2`.
+- **🔄 Dual-Channel GitHub Auto-Updater (Broadcaster-only):** Automatische 24h-Prüfung, `!counterUpdate [stable|dev]` & 1-Klick-Download via `!counterGetUpdate [force] [full] [stable|dev]` inkl. Rollback.
 
 ---
 
 ## 📑 Inhaltsverzeichnis
 
-- [✨ Highlights (v2.0)](#-highlights-v20)
+- [✨ Highlights](#-highlights)
 - [🚀 Schnellstart & Installation (1-Klick-Import)](#-schnellstart--installation-1-klick-import)
 - [📁 Plugin-Ablagestruktur](#-plugin-ablagestruktur)
+- [🖥️ Settings-GUI im Überblick](#️-settings-gui-im-überblick)
+- [🎮 Chat-Befehle, Syntax & Eigene Counter anlegen](#-chat-befehle-syntax--eigene-counter-anlegen)
+- [⚙️ Importierte Actions, Gruppen & Globale Variablen](#️-importierte-actions-gruppen--globale-variablen)
 - [🌍 Mehrsprachigkeit (8 Sprachen + `custom`)](#-mehrsprachigkeit-8-sprachen--custom)
 - [🔄 Update-System (`Stable` / `Dev` & Rollback)](#-update-system-stable--dev--rollback)
 - [🩺 Fehlerbehebung (Troubleshooting)](#-fehlerbehebung-troubleshooting)
@@ -48,26 +51,30 @@ Ein flexibles, kategoriebasiertes **Counter-System für Streamer.bot** (`v1.0.7+
 
 ## 🚀 Schnellstart & Installation (1-Klick-Import)
 
+### Voraussetzungen
+- **Streamer.bot v1.0.7+** für den 1-Klick-Import über [`import.sb`](import.sb)
+- Verbundenes **Twitch-Konto** in Streamer.bot *(für Chat-Befehle, Berechtigungsprüfung & automatische Erkennung der aktuellen Twitch-Kategorie)*
+
 ### Dual-Package-Standard
 
 | Datei | Inhalt | Verwendung |
 | :--- | :--- | :--- |
-| **[`import.sb`](import.sb)** | Vollständiges v2.0-Setup (**6 schlanke Actions** inkl. **`[Counter] - Settings GUI - Open GUI`**, Update Check/Download/Startup & Beispiel-Counter `!fail`) | **Erstinstallation** oder vollständiger Reset |
-| **[`update.sb`](update.sb)** | **Nur** die zentrale C#-Engine (`[Counter] - Core - Main Engine`) mit identischen GUIDs | **Safe Core-Update** (*Overwrite Existing*) – behält alle Settings, Commands & Custom-Actions! |
+| **[`import.sb`](import.sb)** | Vollständiges v2.0-Setup (**6 schlanke Actions** inkl. **`[Counter] - Settings GUI - Open GUI`**, Update Check/Download/Startup & Beispiel-Counter `!fail` + 3 Commands) | **Erstinstallation** oder vollständiger Reset |
+| **[`update.sb`](update.sb)** | **Nur** die zentrale C#-Engine (`[Counter] - Core - Main Engine`) mit identischen GUIDs | **Safe Core-Update** (*Overwrite Existing*) – behält alle Settings, Commands & eigene Counter-Actions! |
 
 ### Installation in 4 Schritten
 1. **Import-String kopieren & importieren:** Kopiere den kompletten String aus [`import.sb`](import.sb) (oder aus dem Block unten) → **Streamer.bot** → oben links **Import** → einfügen (**Strg+V**) → **Import**.
 2. **Referenzen prüfen & kompilieren (PFLICHT):**
-   - Öffne **`[Counter] - Core - Main Engine`** → Doppelklick auf **`[COUNTER] Core Engine` (Execute C# Code)**.
-   - Tab **References** → **Find Refs** klicken (stellt sicher, dass `mscorlib.dll`, `System.dll`, `System.Core.dll`, `.\Newtonsoft.Json.dll` sowie die 4 WPF-Assemblies `PresentationFramework.dll`, `PresentationCore.dll`, `WindowsBase.dll`, `System.Xaml.dll` eingebunden sind).
+   - Öffne **`[Counter] - Core - Main Engine`** *(Gruppe `[sbot_counter] Counter - Core`)* → Doppelklick auf **`[COUNTER] Core Engine` (Execute C# Code)**.
+   - Tab **References** → **Find Refs** klicken (stellt alle 8 Core- + WPF-Referenzen sicher: `mscorlib.dll`, `System.dll`, `System.Core.dll`, `.\Newtonsoft.Json.dll`, `PresentationFramework.dll`, `PresentationCore.dll`, `WindowsBase.dll`, `System.Xaml.dll`).
    - **Save and Compile** klicken *(oben rechts muss `Compiled successfully` erscheinen)*.
-3. **Settings-GUI öffnen:**
-   - Öffne die Action **`[Counter] - Settings GUI - Open GUI`**.
-   - Rechtsklick auf den **Test Trigger** → **Test Trigger** → die Dark-Mode Settings-GUI öffnet sich!
-   - Konfiguriere bei Bedarf Rechte, Standard-Aktion, Sprache oder Update-Kanal und klicke **💾 Speichern**.
-4. **Commands aktivieren & eigene Counter anlegen:**
-   - Aktiviere unter **Commands** die importierten Befehle (`!fail`, `!counterUpdate`, `!counterGetUpdate`), falls Streamer.bot sie beim Import deaktiviert hat.
-   - Dupliziere **`[Counter] - Fail`** samt Command `!fail` für beliebig viele eigene Counter (z. B. `!deaths`, `!aces`, `!tk`). Per-Action-Overrides im optionalen Ordner `[COUNTER] - Overwrite Rights` funktionieren weiterhin!
+3. **Settings-GUI öffnen & einrichten:**
+   - Öffne **`[Counter] - Settings GUI - Open GUI`** *(Gruppe `[sbot_counter] Counter - Settings GUI`)*.
+   - Rechtsklick auf den **Test Trigger** → **Test Trigger** → die Dark-Mode Settings-GUI öffnet sich.
+   - Passe bei Bedarf Rechte, Standard-Aktion, Sprache oder Update-Kanal an, lege unter **2. Counter-Verwaltung** deinen ersten Counter an und klicke **💾 Speichern**.
+4. **Commands aktivieren:**
+   - Prüfe unter **Commands** *(Gruppe `[sbot_counter] Counter`)*, ob die importierten Befehle (`!fail`, `!counterUpdate`, `!counterGetUpdate`) aktiviert sind *(Streamer.bot deaktiviert importierte Commands je nach Import-Einstellung standardmäßig)*.
+   - *Optional:* In **`[Counter] - Core - Startup Update Check`** den Trigger **Core → System → Streamer.bot Started** hinzufügen, um beim Start automatisch auf Updates zu prüfen.
 
 <details>
 <summary><b>📦 Vollständigen Streamer.bot Import-String anzeigen (import.sb — v2.0.0-dev)</b></summary>
@@ -92,22 +99,187 @@ Alle lokalen Dateien dieses Plugins liegen einheitlich und flach unter `<Streame
     └── sbot_counter\
         ├── readme.lnk                       # Windows-Shortcut -> https://github.com/neoshadow02/sbot_counter
         ├── data\
-        │   ├── settings.json                # Zentrale GUI-Einstellungen & Custom-Texte (ohne Secrets!)
-        │   ├── backups\                     # Automatische Backups bei jedem GUI-Speichern (letzte 10)
+        │   ├── settings.json                # Zentrale GUI-Einstellungen, Rechte & Custom-Texte (ohne Secrets!)
+        │   ├── backups\                     # Automatische Backups bei jedem GUI-Speichern (Rotation: letzte 10)
         │   └── github_token.txt             # Optional: Fine-Grained PAT (nur bei privatem GitHub-Repo)
         └── updates\
-            └── <ver|dev-sha>\               # z. B. 2.0.0 oder dev-a4f91c2 (flacher Pfad!)
+            └── <ver|dev-sha>\               # Flacher Pfad (z. B. 2.0.0 oder dev-a4f91c2)
                 ├── update.sb                # Standard-Download (!counterGetUpdate)
                 └── import.sb                # Voll-Setup-Download (!counterGetUpdate full)
 ```
+
+> **💡 Hinweis zu Counter-Werten & OBS:** Counter-Daten werden nicht als lose Einzeldateien, sondern direkt als persistente Streamer.bot Global-Variablen (`COUNTER_<name>` bzw. `COUNTER_<name>_<Kategorie>`) im JSON-Format gespeichert und optional per WebSocket (`counter_update`) an Overlays gesendet. Möchtest du einen Wert zusätzlich in eine OBS-Textquelle oder `.txt`-Datei schreiben, kannst du unterhalb von `Execute` in deiner Counter-Action einfach eine **OBS → Set GDI Text**- oder **Core → File IO → Write to File**-Sub-Action mit `%COUNTER_Amount%` anhängen.
+
+---
+
+## 🖥️ Settings-GUI im Überblick
+
+Die native WPF Dark-Mode GUI öffnest du jederzeit per Rechtsklick → **Test Trigger** auf **`[Counter] - Settings GUI - Open GUI`**. Unten in der Fußzeile stehen dir immer **↺ Standardwerte**, **Abbrechen** und **💾 Speichern** (atomares Speichern + automatisches Backup) zur Verfügung.
+
+### Tab 1 — `1. Allgemein & Rechte`
+Besitzt eine eigene Sub-Navigation am oberen Rand:
+
+- **Sub-Tab `⚙️ Allgemein`:**
+  - **Allgemeines Verhalten (links):**
+    - **Standard-Aktion ohne Parameter (`COUNTER_default_action`):** Auswahl zwischen `status` *(Standard)*, `+`, `-`, `show` oder `hide` — wird ausgeführt, wenn im Chat nur der Befehl ohne Argument (z. B. `!fail`) geschrieben wird.
+    - **Lösch-Bestätigungsfenster (`5–300 s`, Standard `60 s`):** Slider + Zahlenfeld für den Zeitraum, in dem ein zweites `!<counter> delete` den Counter endgültig löscht.
+    - **Negative Counter-Werte erlauben (`counterAllowNegative`):** Standardmäßig aktiviert; wenn deaktiviert, werden Werte unter `0` mit Chat-Hinweis blockiert.
+    - **WebSocket-Events senden (`counter_update`):** Sendet bei `create`, `update`, `visibility` und `delete` ein JSON-Event an verbundene Overlays.
+  - **Rechte-Matrix (rechts):**
+    - Legt für jede der 7 Operationen (`+`, `-`, `=`, `create`, `delete`, `show`, `hide`) die Mindeststufe fest (`User < Subscriber < VIP < Moderator < Broadcaster`, Standard: `Moderator`).
+    - **Schnell-Presets:** **🛡️ Alle auf Moderator** und **👥 +/- für alle User** (setzt `+` und `-` auf `User`, restliche Operationen auf `Moderator`).
+- **Sub-Tab `🔧 Erweitert (Variablen)`:**
+  - Live-Editor für alle `SBOT_COUNTER_*`- und erkannten `COUNTER_*`-Global-Variablen in Streamer.bot (Kategorie-Filter, Freitextsuche, **🔄 Live laden**, typgerechte Eingabe für `int`/`bool`/`string` mit Schnellbuttons `-10`, `-1`, `+1`, `+10`, `= 0`, **✅ Live setzen**, **↺ Standard** & **🗑️ Unset**).
+  - Unten rechts zusätzlich ein Bereich **➕ Freie Global-Variable setzen** für beliebige benutzerdefinierte Variablen.
+
+### Tab 2 — `2. Counter-Verwaltung`
+- **Aktive Counter (links):**
+  - Zeigt alle registrierten & automatisch erkannten Counter inklusive Name, Typ (`Global` / `Specific`), Kategorie, aktuellem Wert und Sichtbarkeit (`Visible`).
+  - **🔎 Suchen:** Bestehende Legacy-`COUNTER_*`-Variablen können optional gezielt nach **Counter-Name** und **Kategorie** *(leer = Global)* gesucht und in die Registry aufgenommen werden.
+  - **Live-Steuerung:** Direktes Testen & Bearbeiten des ausgewählten Counters per **➖ -1**, **➕ +1**, **Wertfeld + `= Setzen`**, **↺ Auf 0**, **👁️ Sichtbar** *(schaltet `Visible` um)* und **🗑️ Löschen** *(inkl. Sicherheitsabfrage & WebSocket-Event)*.
+- **Neuen Counter erstellen (rechts):**
+  - Eingabe von **Counter-Name** (z. B. `deaths`, `wins`, `fail`), Wahl des Gültigkeitsbereichs (**🌐 Global** oder **🎮 Kategorie-spezifisch**), Eingabe der **Kategorie / Spielname** inkl. **🎮 Twitch-Kategorie**-Button zum direkten Auslesen des aktuell laufenden Spiels, **Startwert** (Standard `0`), Checkbox **Im Overlay sichtbar (`Visible = true`)** sowie Live-Vorschau des resultierenden Variablennamens (`GlobalVar: COUNTER_...`).
+  - Klick auf **✅ Counter jetzt anlegen** erstellt den Counter sofort live in Streamer.bot.
+
+### Tab 3 — `3. Sprache & Texte`
+- Zentrale Sprachauswahl (`de`, `en`, `es`, `fr`, `pt-br`, `tr`, `nl`, `pl` sowie `custom`).
+- **📋 Vorlage übernehmen** kopiert eine beliebige Sprache als editierbare Basis nach `custom`; **↺ Custom-Texte leeren** setzt alle benutzerdefinierten Texte zurück.
+- Links wählst du aus allen **24 Nachrichten-Keys** (`counterMsg*`), rechts bearbeitest du den Text mit **klickbaren Platzhalter-Chips** (fügt direkt an der Cursor-Position ein) und siehst sofort eine **Live-Chat-Vorschau** mit Beispielwerten.
+
+### Tab 4 — `4. Update & Kanal`
+- **Linke Spalte (`📡 Update-Kanal & Automatik`):** Umschalten zwischen **📦 Stable (GitHub-Releases)** und **🧪 Dev / Beta (`dev`-Branch)**, automatische 24h-Prüfung, Chat-Benachrichtigung bei neuen Updates sowie Hinweis auf den optionalen Token-Pfad für private Repos.
+- **Rechte Spalte (`🚀 Update-Steuerung`):**
+  - **3-Farben-Ampel-Statusbanner** mit automatischem asynchronem GitHub-Abgleich beim Öffnen des Tabs:
+    - 🟢 **Grün:** Installierte Version ist auf dem neuesten Stand.
+    - 🔴 **Rot:** Neues Update im gewählten Kanal verfügbar (zeigt lokale & Remote-Version).
+    - 🟠 **Orange / Gelb:** Prüfung läuft, kein Internet/Token oder Fehler beim Abruf.
+  - Aktionsbuttons: **🔍 Jetzt auf Updates prüfen**, **⬇️ Update herunterladen (`update.sb`)** *(kopiert direkt in die Zwischenablage)*, **⏪ Rollback auf letztes Stable-Release** und **📂 Update-Ordner öffnen**.
+
+### Tab 5 — `5. System & Status`
+- **Links (`📡 Live-Status & Wartung`):** 1-Sekunden-Auto-Refresh-Statusbox (aktive Counter, Sprache, Kanal, Version, offene Lösch-Bestätigungen), **🧹 Offene Lösch-Bestätigungen leeren**, **🔄 `settings.json` von Disk neu laden** und **🌐 GitHub-Repository öffnen**.
+- **Rechts (`🛠️ Diagnose, Debug & Ablage`):** Schalter für erweitertes **Debug-Logging** im Streamer.bot-Log, Übersicht der einheitlichen Ablagepfade sowie Schnellzugriffe (**📂 Plugin-Ordner**, **📁 Data-Ordner**, **🗂️ Backups-Ordner**) und **📋 Legacy-Migration** (prüft vorab per `HasLegacySettings()`, ob alte `v1.0.2`-Werte vorhanden sind).
+
+### Tab 6 — `6. Changelog`
+- Lädt asynchron die letzten 20 **🧪 Dev-Commits** oder die letzten 15 **📦 Releases** direkt über die GitHub-API — inklusive **🔄 Aktualisieren** und **🌐 Auf GitHub öffnen**.
+
+---
+
+## 🎮 Chat-Befehle, Syntax & Eigene Counter anlegen
+
+### Counter-Syntax (am Beispiel `!fail`)
+Jeder Counter-Command nutzt dieselbe einheitliche Syntax. Der Counter-Name wird automatisch aus dem Befehl ohne `!` abgeleitet (z. B. `!fail` → `fail`), sofern kein explizites Argument `COUNTER_name` gesetzt ist.
+
+| Chat-Befehl | Wirkung | Standard-Recht | Rückgabe (`Execute`) |
+| :--- | :--- | :---: | :---: |
+| `!fail` | Führt die konfigurierte Standard-Aktion aus (Standard: `status`, änderbar in Tab 1 oder per `COUNTER_default_action`) | je nach Aktion | `true` *(bei `status`/`+`/`-`)* |
+| `!fail status` | Zeigt den aktuellen Stand des Counters im Chat an | Alle (`User`) | `true` |
+| `!fail +` | Erhöht den Counter um `+1` | `Moderator` | `true` |
+| `!fail + 5` oder `!fail +5` | Erhöht den Counter um `+5` *(Kompaktschreibweise unterstützt)* | `Moderator` | `true` |
+| `!fail -` | Verringert den Counter um `-1` | `Moderator` | `true` |
+| `!fail - 2` oder `!fail -2` | Verringert den Counter um `-2` *(prüft `AllowNegative`)* | `Moderator` | `true` |
+| `!fail = 10` oder `!fail =10` | Setzt den Counter exakt auf `10` *(z. B. `!fail = 0` zum Zurücksetzen)* | `Moderator` | `true` |
+| `!fail create` | Legt einen Counter für die **aktuelle Twitch-Kategorie** an *(fällt auf `Global` zurück, falls Kategorie `General`/leer ist)* | `Moderator` | `false` |
+| `!fail create global` *(oder `general`)* | Legt explizit einen **globalen** Counter an (gilt spielübergreifend) | `Moderator` | `false` |
+| `!fail create Valorant` | Legt explizit einen Kategorie-Counter für `Valorant` an | `Moderator` | `false` |
+| `!fail show` | Setzt `Visible = true` für Overlays & sendet WebSocket-Event (`visibility`) | `Moderator` | `false` |
+| `!fail hide` | Setzt `Visible = false` für Overlays & sendet WebSocket-Event (`visibility`) | `Moderator` | `false` |
+| `!fail delete` | **2-Schritt-Löschung:** 1. Aufruf startet den Bestätigungs-Timer (`5–300 s`, Standard `60 s`); 2. Aufruf innerhalb des Fensters löscht den Counter dauerhaft | `Moderator` | `false` |
+
+> **🔎 Auflösungsreihenfolge (Specific vs. Global):** Wird z. B. `!fail +` ausgeführt, sucht die Engine zuerst nach einem Counter für deine **aktuelle Twitch-Kategorie** (`COUNTER_fail_<Kategorie>`). Existiert dieser nicht, wird automatisch der **globale** Counter (`COUNTER_fail`) verwendet.
+
+### Berechtigungs-Hierarchie & Per-Counter-Overrides
+Die 5 Stufen bauen aufeinander auf: **`User` < `Subscriber` < `VIP` < `Moderator` < `Broadcaster`**.
+- **Global:** Für alle Counter gemeinsam in Tab **`1. Allgemein & Rechte`** einstellen.
+- **Pro Counter überschreiben:** In **`[Counter] - Fail`** ist bereits ein deaktivierter Beispiel-Ordner **`[COUNTER] - Overwrite Rights (Optional Example - Enable to override)`** enthalten. Aktiviere diesen Ordner (oder füge eigene *Set Argument*-Sub-Actions **vor** `Execute C# Method: Execute` hinzu), um Rechte oder Standard-Aktion nur für diesen einen Counter zu ändern:
+  - `COUNTER_name` *(alternativ `counterName`)* — überschreibt den automatisch aus dem Command abgeleiteten Counter-Namen
+  - `COUNTER_default_action` — z. B. `+` statt `status`
+  - `COUNTER_plus_min_rights`, `COUNTER_minus_min_rights`, `COUNTER_set_min_rights`, `COUNTER_create_min_rights`, `COUNTER_delete_min_rights`, `COUNTER_show_min_rights`, `COUNTER_hide_min_rights`
+
+### Eigene Counter anlegen (in 3 Schritten)
+1. **Action duplizieren:** Rechtsklick auf **`[Counter] - Fail`** *(Gruppe `[sbot_counter] Counter - Examples`)* → **Duplicate** → umbenennen (z. B. `[Counter] - Deaths`).
+2. **Command duplizieren & verknüpfen:** Unter **Commands** den Befehl **`[COUNTER] Fail (Example)`** (`!fail`) duplizieren → Command auf z. B. `!deaths` ändern → als Trigger in der neuen Action `[Counter] - Deaths` hinterlegen *(und Command aktivieren)*.
+3. **Counter einmalig erstellen:** Entweder im Chat `!deaths create` / `!deaths create global` ausführen oder bequem in der Settings-GUI unter Tab **`2. Counter-Verwaltung`** anlegen.
+   - *Optional für OBS / Sound / TTS:* Füge in deiner Action **nach** `Execute C# Method: Execute` beliebige Sub-Actions hinzu (z. B. Sound abspielen, **OBS → Set GDI Text** oder **Core → File IO → Write to File** mit `%COUNTER_Amount%`). Durch den Rückgabewert von `Execute()` werden sie automatisch nur bei `status` und `+`/`-`/`=` ausgelöst!
+
+### Updater-Befehle (Broadcaster-only)
+- `!counterUpdate [stable|dev]` — prüft manuell gegen GitHub (15s Cooldown).
+- `!counterGetUpdate [force] [full] [stable|dev]` — lädt `update.sb` (oder mit `full` die komplette `import.sb`) herunter, prüft die SBAE-Integrität und kopiert den Import-String in die Zwischenablage.
+
+---
+
+## ⚙️ Importierte Actions, Gruppen & Globale Variablen
+
+### Importierte Actions (6 Actions in 3 Gruppen)
+
+| Action | Gruppe | Methode / C# | Trigger | Zweck |
+| :--- | :--- | :--- | :--- | :--- |
+| **`[Counter] - Core - Main Engine`** | `[sbot_counter] Counter - Core` | `[COUNTER] Core Engine` | – | Zentrale C#-Engine (Counter-Logik, WPF-GUI, i18n & Updater) |
+| **`[Counter] - Core - Update Check (!counterUpdate)`** | `[sbot_counter] Counter - Core` | `CheckUpdateManual()` | Command `!counterUpdate` | Manueller GitHub-Update-Check (Broadcaster-only) |
+| **`[Counter] - Core - Update Download (!counterGetUpdate)`** | `[sbot_counter] Counter - Core` | `DownloadUpdate()` | Command `!counterGetUpdate` | 1-Klick-Download von `update.sb` / `import.sb` (Broadcaster-only) |
+| **`[Counter] - Core - Startup Update Check`** | `[sbot_counter] Counter - Core` | `CheckForUpdate()` | *Optional: Streamer.bot Started* | Automatischer 24h-Update-Check beim Start |
+| **`[Counter] - Settings GUI - Open GUI`** | `[sbot_counter] Counter - Settings GUI` | `OpenSettingsGui()` | Test Trigger | Öffnet die native WPF Dark-Mode Settings-GUI |
+| **`[Counter] - Fail`** | `[sbot_counter] Counter - Examples` | `Execute()` | Command `!fail` | Beispiel-Counter & Vorlage zum Duplizieren (inkl. optionaler Override-Gruppe) |
+
+### Importierte Commands (Gruppe `[sbot_counter] Counter`)
+- **`[COUNTER] Fail (Example)`** → `!fail`
+- **`[COUNTER] Update Check`** → `!counterUpdate`
+- **`[COUNTER] Update Download`** → `!counterGetUpdate`
+
+### Output-Argumente für nachfolgende Sub-Actions
+Nach jedem erfolgreichen `Execute()` stehen für nachfolgende Sub-Actions (OBS, Sounds, TTS, File IO) diese Argumente bereit:
+
+| Argument | Beispielwert | Beschreibung |
+| :--- | :--- | :--- |
+| `%COUNTER_Name%` | `fail` | Bereinigter Name des Counters |
+| `%COUNTER_Amount%` | `3` | Aktueller bzw. neuer Zahlenwert |
+| `%COUNTER_Visible%` | `True` / `False` | Overlay-Sichtbarkeit |
+| `%COUNTER_Type%` | `Global` / `Specific` | Gültigkeitsbereich |
+| `%COUNTER_Category%` | `General` / `Valorant` | Zugeordnete Twitch-Kategorie |
+
+### WebSocket-Event für Overlays (`counter_update`)
+Wenn in Tab 1 aktiviert (`BroadcastWebSocketEvents = true`), sendet das Plugin bei jeder Änderung ein JSON-Broadcast-Event (`action`: `create`, `update`, `visibility` oder `delete`):
+
+```json
+{
+  "event": "counter_update",
+  "action": "update",
+  "name": "fail",
+  "amount": 3,
+  "visible": true,
+  "type": "Specific",
+  "category": "Valorant"
+}
+```
+
+### Globale Variablen (`COUNTER_*` & `SBOT_COUNTER_*`)
+Alle Plugin-Variablen sind live in **Tab 1 → `🔧 Erweitert (Variablen)`** einsehbar und bearbeitbar:
+
+| Variable | Typ | Beschreibung |
+| :--- | :---: | :--- |
+| `COUNTER_<name>` | `string` (JSON) | Persistenter **Global**-Counter (z. B. `COUNTER_fail`) — direkt lesbar von Overlays wie `sbot_overlay_zelda` |
+| `COUNTER_<name>_<Kategorie>` | `string` (JSON) | Persistenter **Specific**-Counter für eine Twitch-Kategorie (z. B. `COUNTER_fail_Valorant`) |
+| `SBOT_COUNTER_known_counters` | `string` (JSON) | Registry-Liste aller bekannten `COUNTER_*`-Variablennamen |
+| `SBOT_COUNTER_counterLanguage` | `string` | Gespeicherte Sprache (`de`, `en`, `es`, `fr`, `pt-br`, `tr`, `nl`, `pl`, `custom`) |
+| `SBOT_COUNTER_counterAllowNegative` | `bool` | Negative Counter-Werte erlauben (`true` / `false`) |
+| `SBOT_COUNTER_counterDeleteConfirmSeconds` | `int` | Bestätigungszeitraum zum Löschen eines Counters in Sekunden (`5–300`) |
+| `SBOT_COUNTER_counterCheckForUpdates` | `bool` | Automatische 24h-Update-Prüfung aktiv |
+| `SBOT_COUNTER_counterUpdateNotifyChat` | `bool` | Update-Hinweis im Chat senden |
+| `SBOT_COUNTER_counterUpdateChannel` | `string` | Aktiver Update-Kanal (`stable` / `dev`) |
+| `SBOT_COUNTER_script_version` | `string` | Installierte Script-Version (`2.0.0-dev`) |
+| `SBOT_COUNTER_latest_version` | `string` | Zuletzt ermittelte Zielversion |
+| `SBOT_COUNTER_update_available` | `string` | Update verfügbar (`true` / `false`) |
+| `SBOT_COUNTER_last_update_check_iso` | `string` | Letzte automatische/manuelle Update-Prüfung (ISO-8601 UTC) |
+| `SBOT_COUNTER_last_manual_update_iso` | `string` | Letzte manuelle `!counterUpdate`-Prüfung (Cooldown-Tracking) |
+| `SBOT_COUNTER_installed_dev_sha` | `string` | Installierter Dev-Commit-SHA (7-stellig) |
+| `SBOT_COUNTER_latest_dev_sha` | `string` | Aktuellster Dev-Commit-SHA auf GitHub |
 
 ---
 
 ## 🌍 Mehrsprachigkeit (8 Sprachen + `custom`)
 
-In Tab **3. Sprache & Texte** der Settings-GUI stellst du `counterLanguage` zentral ein *(gespeichert in `plugins\sbot_counter\data\settings.json`)*:
+In Tab **`3. Sprache & Texte`** der Settings-GUI stellst du `counterLanguage` zentral ein *(gespeichert in `plugins\sbot_counter\data\settings.json`)*:
 - **Eingebaute Sprachen:** `de` (Standard), `en`, `es`, `fr`, `pt-br`, `tr`, `nl`, `pl`
-- **Benutzerdefiniert (`custom`):** Über **📋 Vorlage übernehmen** eine beliebige Sprache als Basis kopieren und alle 24 Texte über klickbare Platzhalter-Chips (`%name%`, `%category%`, `%amount%`, `%oldAmount%`, `%newAmount%`, `%state%`, `%seconds%`, `%user%`, `%requiredRight%`, ...) mit Live-Chat-Vorschau anpassen.
+- **Benutzerdefiniert (`custom`):** Über **📋 Vorlage übernehmen** eine beliebige Sprache als Basis kopieren und alle **24 Texte** (`counterMsgStatus`, `counterMsgUpdated`, `counterMsgVisibilityChanged`, `counterMsgCreated`, `counterMsgDeleteConfirm`, `counterMsgDeleted`, `counterMsgPermissionDenied`, `counterMsgUpdate*`, ...) über klickbare Platzhalter-Chips (`%name%`, `%category%`, `%type%`, `%amount%`, `%oldAmount%`, `%newAmount%`, `%state%`, `%seconds%`, `%user%`, `%requiredRight%`, `%currentVersion%`, `%latestVersion%`, ...) mit Live-Chat-Vorschau anpassen.
 
 ---
 
@@ -140,32 +312,12 @@ Dieses Projekt unterstützt den **Dual-Channel-Standard** (`stable` für GitHub 
 
 ## 🩺 Fehlerbehebung (Troubleshooting)
 
-### 1. C#-Code kompiliert nicht / fehlende Referenzen
-- Öffne **`[Counter] - Core - Main Engine`** → Doppelklick auf **`[COUNTER] Core Engine`**.
-- Klicke im C#-Editor auf den Tab **References** → prüfe, ob folgende **8 Referenzen** vorhanden sind:
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Core.dll`
-  - `.\Newtonsoft.Json.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll`
-  - `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Xaml.dll`
-- Klicke auf **Find Refs** und anschließend auf **Save and Compile**.
-
-### 2. Import-Button in Streamer.bot bleibt ausgegraut
-- Stelle sicher, dass der komplette String aus [`import.sb`](import.sb) bzw. [`update.sb`](update.sb) ohne fehlende Zeichen am Anfang (`U0JBRR+LCAAAAAAA...`) oder Ende kopiert wurde.
-- Prüfe, dass Streamer.bot mindestens auf **v1.0.7+** läuft. Bei `update.sb` im Import-Dialog **Overwrite Existing** aktivieren.
-
-### 3. `!counterUpdate` meldet „nur der Broadcaster darf den Update-Check ausführen“
-- Sowohl `!counterUpdate` als auch `!counterGetUpdate` sind aus Sicherheitsgründen **strikt Broadcaster-only** (Moderatoren und Zuschauer werden abgelehnt; fremde Kanäle über **Shared Chat** werden ebenfalls blockiert).
-- Stelle sicher, dass dein Broadcaster-Account in Streamer.bot unter **Platforms → Twitch** verbunden ist.
-
-### 4. `!counterUpdate` / Changelog schlägt fehl (HTTP 404 / 401 / 403)
-- Öffne das Streamer.bot-Log (`[Counter]`-Einträge). Bei privatem Repository fehlt vermutlich `plugins\sbot_counter\data\github_token.txt` oder das Token ist abgelaufen.
-
-### 5. Counter wird nach `!fail` nicht gefunden
-- Jeder neue Counter muss vor der ersten Nutzung einmalig angelegt werden — entweder per Chat (`!fail create` bzw. `!fail create global`) oder direkt über **Tab 2 (`2. Counter-Verwaltung`)** in der Settings-GUI.
+1. **C#-Code kompiliert nicht / fehlende Referenzen:** Öffne **`[Counter] - Core - Main Engine`** → Doppelklick auf **`[COUNTER] Core Engine`** → Tab **References** → prüfe alle **8 Referenzen** (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll`, `System.dll`, `System.Core.dll`, `.\Newtonsoft.Json.dll`, `WPF\PresentationFramework.dll`, `WPF\PresentationCore.dll`, `WPF\WindowsBase.dll`, `System.Xaml.dll`) → **Find Refs** → **Save and Compile**.
+2. **Import-Button in Streamer.bot bleibt ausgegraut:** Kompletten einzeiligen String aus [`import.sb`](import.sb) bzw. [`update.sb`](update.sb) ohne Zeilenumbrüche kopieren (muss mit `U0JBRR+LCAAAAAAA` beginnen). Bei `update.sb` im Import-Dialog **Overwrite Existing** aktivieren.
+3. **Counter wird nach `!fail` nicht gefunden:** Jeder neue Counter muss vor der ersten Nutzung einmalig angelegt werden — entweder per Chat (`!fail create` bzw. `!fail create global`) oder direkt über Tab **`2. Counter-Verwaltung`** in der Settings-GUI.
+4. **Commands reagieren im Chat nicht:** Prüfe unter **Commands** (`[sbot_counter] Counter`), ob `!fail`, `!counterUpdate` und `!counterGetUpdate` aktiviert sind *(Streamer.bot deaktiviert importierte Commands oft beim Import)* und prüfe die Rechte-Matrix in Tab **`1. Allgemein & Rechte`**.
+5. **Nachfolgende Sub-Actions (Sound / OBS) werden nicht ausgeführt:** Das ist bei `create`, `delete`, `show`, `hide` und Fehlern beabsichtigt (`Execute()` gibt `false` zurück). Nur bei `status`, `+`, `-` und `=` gibt `Execute()` `true` zurück und führt nachfolgende Sub-Actions aus.
+6. **`!counterUpdate` / `!counterGetUpdate` abgelehnt oder HTTP 404:** Beide Befehle sind strikt **Broadcaster-only** (Shared-Chat-Gäste werden blockiert). Bei privatem Repo prüfe `plugins\sbot_counter\data\github_token.txt` bzw. `SBOT_COUNTER_GITHUB_TOKEN` sowie die `[Counter]`-Einträge im Streamer.bot-Log.
 
 ---
 
