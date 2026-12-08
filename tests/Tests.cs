@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Xml;
 
 public class MockTwitchUserInfo
 {
@@ -14,6 +15,13 @@ public class MockTwitchUserInfo
 public class MockTwitchUserInfoEx : MockTwitchUserInfo
 {
     public string Game { get; set; }
+}
+
+public class MockGlobalVariableValue
+{
+    public string VariableName { get; set; }
+    public object Value { get; set; }
+    public DateTime LastWrite { get; set; }
 }
 
 public class MockCPH
@@ -57,6 +65,22 @@ public class MockCPH
             return (T)Convert.ChangeType(val, typeof(T));
         }
         return default(T);
+    }
+
+    public List<MockGlobalVariableValue> GetGlobalVarValues(bool persisted = true)
+    {
+        var store = persisted ? GlobalPersisted : GlobalTemp;
+        var list = new List<MockGlobalVariableValue>();
+        foreach (var kv in store)
+        {
+            list.Add(new MockGlobalVariableValue
+            {
+                VariableName = kv.Key,
+                Value = kv.Value,
+                LastWrite = DateTime.UtcNow
+            });
+        }
+        return list;
     }
 
     public void SetGlobalVar(string varName, object value, bool persisted = true)
@@ -107,6 +131,7 @@ public class TestableCounter : CPHInline
 {
     public DateTime FakeNow = new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
     public Func<string, int, string> FakeFetchRelease;
+    public Func<string, int, string> FakeFetchChangelog;
     public Func<string, int, string> FakeDownloadImport;
     public Func<string, string, bool> OnCreateReadmeShortcut;
     public string FakePluginRootDir;
@@ -118,6 +143,11 @@ public class TestableCounter : CPHInline
     protected override string FetchLatestReleaseJson(string apiUrl, int timeoutMs)
     {
         return FakeFetchRelease != null ? FakeFetchRelease(apiUrl, timeoutMs) : null;
+    }
+
+    protected override string FetchChangelogJson(string apiUrl, int timeoutMs)
+    {
+        return FakeFetchChangelog != null ? FakeFetchChangelog(apiUrl, timeoutMs) : null;
     }
 
     protected override string DownloadImportString(string rawUrl, int timeoutMs)
@@ -141,21 +171,25 @@ public class TestableCounter : CPHInline
         return FakeClipboardSuccess;
     }
 
-    public string CallGetDataDirectory()
-    {
-        return GetDataDirectory();
-    }
-
-    public string CallGetOptionalGitHubToken()
-    {
-        return GetOptionalGitHubToken();
-    }
+    public string CallGetDataDirectory() { return GetDataDirectory(); }
+    public string CallGetOptionalGitHubToken() { return GetOptionalGitHubToken(); }
+    public string CallGetSettingsFilePath() { return GetSettingsFilePath(); }
+    public string CallGetSettingsBackupsDirectory() { return GetSettingsBackupsDirectory(); }
+    public string CallGetUpdateVersionDirectory(string folderName) { return GetUpdateVersionDirectory(folderName); }
+    public CounterSettings CallLoadSettings(bool forceReload = false) { return LoadSettings(forceReload); }
+    public bool CallSaveSettings(CounterSettings s) { return SaveSettings(s); }
+    public bool CallHasLegacySettings() { return HasLegacySettings(); }
+    public string CallBuildSettingsXaml() { return BuildSettingsXaml(); }
+    public int CallDiscoverAndSyncKnownCounters() { return DiscoverAndSyncKnownCounters(); }
+    public List<string> CallGetKnownCounterVarNames() { return GetKnownCounterVarNames(); }
 }
 
 public static class Program
 {
     private static int _passed = 0;
     private static int _failed = 0;
+    private static int _botSeq = 0;
+    private static string _suiteTempDir;
 
     private static void Assert(bool condition, string message)
     {
@@ -172,10 +206,38 @@ public static class Program
 
     private static TestableCounter NewBot()
     {
-        var bot = new TestableCounter();
+        _botSeq++;
+        var bot = new TestableCounter
+        {
+            FakePluginRootDir = Path.Combine(Path.Combine(_suiteTempDir, "bot_" + _botSeq), "sbot_counter")
+        };
         // Pre-seed last_update_check_iso so scheduled 24h update check doesn't fire unexpectedly during counter tests
         bot.CPH.SetGlobalVar("SBOT_COUNTER_last_update_check_iso", bot.FakeNow.ToString("o"), true);
         return bot;
+    }
+
+    private static string LocateRepoRoot()
+    {
+        string[] starts = new string[]
+        {
+            Directory.GetCurrentDirectory(),
+            AppContext.BaseDirectory
+        };
+        for (int s = 0; s < starts.Length; s++)
+        {
+            string dir = starts[s];
+            for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+            {
+                if (File.Exists(Path.Combine(dir, "import.sb")) &&
+                    File.Exists(Path.Combine(dir, "update.sb")) &&
+                    File.Exists(Path.Combine(dir, "main.cs")))
+                {
+                    return dir;
+                }
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+        throw new FileNotFoundException("Could not locate sbot_counter repository root containing import.sb and update.sb.");
     }
 
     private static void SetTwitchBroadcasterWithoutFlag(MockCPH cph)
@@ -213,22 +275,44 @@ public static class Program
 
     public static int Main()
     {
-        string importSb = File.ReadAllText(Path.Combine("..", "import.sb"), Encoding.ASCII).Trim();
-        string updateSb = File.ReadAllText(Path.Combine("..", "update.sb"), Encoding.ASCII).Trim();
+        _suiteTempDir = Path.Combine(Path.GetTempPath(), "sbot_counter_suite_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_suiteTempDir);
 
-        TestCounterLifecycle();
-        TestGlobalVsSpecificAndMultiWordCategory();
-        TestCompactMathNegativeGuardAndOverflow();
-        TestDeleteConfirmationAndExpiry();
-        TestPermissionsAndBroadcasterDetection();
-        TestAllEightLanguagesAndCustom();
-        TestUpdateCheckerBroadcasterOnlyAndCooldown();
-        TestUpdateDownloaderDualPackageAndSecurity(importSb, updateSb);
-        TestPrivateRepoTokenFile();
-        TestCounterPrefixIsolationForOverlays();
+        try
+        {
+            string repoRoot = LocateRepoRoot();
+            string importSb = File.ReadAllText(Path.Combine(repoRoot, "import.sb"), Encoding.ASCII).Trim();
+            string updateSb = File.ReadAllText(Path.Combine(repoRoot, "update.sb"), Encoding.ASCII).Trim();
+            string mainCsText = File.ReadAllText(Path.Combine(repoRoot, "main.cs"), Encoding.UTF8);
 
-        Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
-        return _failed == 0 ? 0 : 1;
+            TestCounterLifecycle();
+            TestGlobalVsSpecificAndMultiWordCategory();
+            TestCompactMathNegativeGuardAndOverflow();
+            TestDeleteConfirmationAndExpiry();
+            TestPermissionsAndBroadcasterDetection();
+            TestAllEightLanguagesAndCustom();
+            TestUpdateCheckerBroadcasterOnlyAndCooldown();
+            TestUpdateDownloaderDualPackageAndSecurity(importSb, updateSb);
+            TestPrivateRepoTokenFile();
+            TestCounterPrefixIsolationForOverlays();
+            TestSettingsJsonAtomicPersistenceAndBackupRotation();
+            TestLegacyMigrationAndHasLegacySettings();
+            TestDualChannelUpdaterDevUpgradeAndRollback(importSb, updateSb);
+            TestCounterRegistryAndXamlValidation(mainCsText);
+            TestAutoDiscoverCountersFromGlobals();
+
+            Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
+            return _failed == 0 ? 0 : 1;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(_suiteTempDir))
+                    Directory.Delete(_suiteTempDir, true);
+            }
+            catch { }
+        }
     }
 
     private static void TestCounterLifecycle()
@@ -447,11 +531,12 @@ public static class Program
 
     private static void TestUpdateCheckerBroadcasterOnlyAndCooldown()
     {
-        string releaseJson = "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.2.0\"}";
+        string releaseJson = "{\"tag_name\":\"v2.1.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.1.0\"}";
 
         // 1. Viewer rejected on !counterUpdate
         var botV = NewBot();
         SetViewer(botV.CPH);
+        botV.CPH.Args["rawInput"] = "stable";
         botV.FakeFetchRelease = (u, t) => releaseJson;
         botV.CheckUpdateManual();
         Assert(botV.CPH.SentMessages[0].Contains("nur der Broadcaster"), "viewer denied !counterUpdate");
@@ -459,6 +544,7 @@ public static class Program
         // 2. Moderator ALSO rejected on !counterUpdate (strictly Broadcaster-only!)
         var botM = NewBot();
         SetMod(botM.CPH);
+        botM.CPH.Args["rawInput"] = "stable";
         botM.FakeFetchRelease = (u, t) => releaseJson;
         botM.CheckUpdateManual();
         Assert(botM.CPH.SentMessages[0].Contains("nur der Broadcaster"), "moderator denied !counterUpdate");
@@ -467,6 +553,7 @@ public static class Program
         var botG = NewBot();
         SetTwitchBroadcasterWithoutFlag(botG.CPH);
         botG.CPH.Args["isFromSharedChatGuest"] = true;
+        botG.CPH.Args["rawInput"] = "stable";
         botG.FakeFetchRelease = (u, t) => releaseJson;
         botG.CheckUpdateManual();
         Assert(botG.CPH.SentMessages[0].Contains("nur der Broadcaster"), "shared chat guest denied !counterUpdate");
@@ -474,10 +561,11 @@ public static class Program
         // 4. Real Twitch Broadcaster (without isBroadcaster) allowed + cooldown works
         var botB = NewBot();
         SetTwitchBroadcasterWithoutFlag(botB.CPH);
+        botB.CPH.Args["rawInput"] = "stable";
         int fetchCalls = 0;
         botB.FakeFetchRelease = (u, t) => { fetchCalls++; return releaseJson; };
         botB.CheckUpdateManual();
-        Assert(fetchCalls == 1 && botB.CPH.SentMessages[0].Contains("v1.2.0"), "broadcaster gets update available message");
+        Assert(fetchCalls == 1 && botB.CPH.SentMessages[0].Contains("v2.1.0"), "broadcaster gets update available message (v2.1.0)");
 
         // Immediate second call throttled by 15s cooldown
         botB.CheckUpdateManual();
@@ -486,7 +574,8 @@ public static class Program
         // Phishing URL rejected and replaced by GitHubReleasesFallbackUrl
         var botPhish = NewBot();
         SetTwitchBroadcasterWithoutFlag(botPhish.CPH);
-        botPhish.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://evil.example.com/phish\"}";
+        botPhish.CPH.Args["rawInput"] = "stable";
+        botPhish.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.1.0\",\"html_url\":\"https://evil.example.com/phish\"}";
         botPhish.CheckUpdateManual();
         Assert(botPhish.CPH.SentMessages[0].Contains("https://github.com/neoshadow02/sbot_counter/releases/latest"),
             "phishing html_url replaced with safe fallback URL");
@@ -494,11 +583,11 @@ public static class Program
 
     private static void TestUpdateDownloaderDualPackageAndSecurity(string importSb, string updateSb)
     {
-        string tempDir = Path.Combine(Path.GetTempPath(), "sbot_counter_test_" + Guid.NewGuid().ToString("N"));
+        string tempDir = Path.Combine(_suiteTempDir, "dl_test_" + Guid.NewGuid().ToString("N"));
         string pluginRoot = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_counter");
         try
         {
-            string releaseJson = "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.2.0\"}";
+            string releaseJson = "{\"tag_name\":\"v2.1.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.1.0\"}";
 
             // Moderator denied on !counterGetUpdate
             var botMod = NewBot();
@@ -507,17 +596,20 @@ public static class Program
             botMod.DownloadUpdate();
             Assert(botMod.CPH.SentMessages[0].Contains("nur der Broadcaster"), "moderator denied !counterGetUpdate");
 
-            // Default download -> plugins\sbot_counter\updates\version\1.2.0\update.sb + readme.url fallback
+            // Default stable download -> flat plugins\sbot_counter\updates\2.1.0\update.sb + readme.url fallback
             var botUpd = NewBot();
             SetTwitchBroadcasterWithoutFlag(botUpd.CPH);
+            botUpd.CPH.Args["rawInput"] = "stable";
             botUpd.FakePluginRootDir = pluginRoot;
             botUpd.FakeFetchRelease = (u, t) => releaseJson;
             string requestedUrl = "";
             botUpd.FakeDownloadImport = (u, t) => { requestedUrl = u; return updateSb; };
             botUpd.DownloadUpdate();
-            string versionDir = Path.Combine(Path.Combine(Path.Combine(pluginRoot, "updates"), "version"), "1.2.0");
-            Assert(requestedUrl.EndsWith("/v1.2.0/update.sb"), "default !counterGetUpdate requests update.sb");
-            Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/version/1.2.0/update.sb written");
+            string versionDir = Path.Combine(Path.Combine(pluginRoot, "updates"), "2.1.0");
+            Assert(botUpd.CallGetUpdateVersionDirectory("2.1.0") == versionDir, "flat update directory plugins\\sbot_counter\\updates\\2.1.0");
+            Assert(requestedUrl.EndsWith("/v2.1.0/update.sb"), "default !counterGetUpdate stable requests update.sb");
+            Assert(File.Exists(Path.Combine(versionDir, "update.sb")), "updates/2.1.0/update.sb written");
+            Assert(!Directory.Exists(Path.Combine(Path.Combine(pluginRoot, "updates"), "version")), "no legacy updates/version/ subfolder created");
             Assert(botUpd.LastClipboardText == updateSb, "update.sb copied to clipboard");
             string readmeUrlPath = Path.Combine(pluginRoot, "readme.url");
             Assert(File.Exists(readmeUrlPath), "readme.url fallback created");
@@ -545,26 +637,28 @@ public static class Program
             // Fallback to import.sb when update.sb is missing (returns null)
             var botFallback = NewBot();
             SetTwitchBroadcasterWithoutFlag(botFallback.CPH);
+            botFallback.CPH.Args["rawInput"] = "stable";
             botFallback.FakePluginRootDir = pluginRoot;
             botFallback.FakeFetchRelease = (u, t) => releaseJson;
             botFallback.FakeDownloadImport = (u, t) => u.EndsWith("update.sb") ? null : importSb;
             botFallback.DownloadUpdate();
-            Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "fallback updates/version/1.2.0/import.sb written");
+            Assert(File.Exists(Path.Combine(versionDir, "import.sb")), "fallback updates/2.1.0/import.sb written");
 
-            // Explicit 'full' flag requests import.sb directly
+            // Explicit 'full stable' flags request import.sb directly
             var botFull = NewBot();
             SetTwitchBroadcasterWithoutFlag(botFull.CPH);
-            botFull.CPH.Args["rawInput"] = "full";
+            botFull.CPH.Args["rawInput"] = "full stable";
             botFull.FakePluginRootDir = pluginRoot;
             botFull.FakeFetchRelease = (u, t) => releaseJson;
             string fullUrl = "";
             botFull.FakeDownloadImport = (u, t) => { fullUrl = u; return importSb; };
             botFull.DownloadUpdate();
-            Assert(fullUrl.EndsWith("/v1.2.0/import.sb"), "full flag directly requests import.sb");
+            Assert(fullUrl.EndsWith("/v2.1.0/import.sb"), "full flag directly requests import.sb");
 
             // Corrupted payload rejected by SBAE integrity check
             var botBad = NewBot();
             SetTwitchBroadcasterWithoutFlag(botBad.CPH);
+            botBad.CPH.Args["rawInput"] = "stable";
             botBad.FakePluginRootDir = pluginRoot;
             botBad.FakeFetchRelease = (u, t) => releaseJson;
             botBad.FakeDownloadImport = (u, t) => "NOT_A_VALID_SBAE_PAYLOAD";
@@ -574,6 +668,7 @@ public static class Program
             // Path-traversal tag_name rejected
             var botTrav = NewBot();
             SetTwitchBroadcasterWithoutFlag(botTrav.CPH);
+            botTrav.CPH.Args["rawInput"] = "stable";
             botTrav.FakePluginRootDir = pluginRoot;
             botTrav.FakeFetchRelease = (u, t) => "{\"tag_name\":\"../../evil\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/latest\"}";
             botTrav.DownloadUpdate();
@@ -587,7 +682,7 @@ public static class Program
 
     private static void TestPrivateRepoTokenFile()
     {
-        string tempDir = Path.Combine(Path.GetTempPath(), "sbot_counter_tok_" + Guid.NewGuid().ToString("N"));
+        string tempDir = Path.Combine(_suiteTempDir, "tok_" + Guid.NewGuid().ToString("N"));
         string pluginRoot = Path.Combine(Path.Combine(tempDir, "plugins"), "sbot_counter");
         string dataDir = Path.Combine(pluginRoot, "data");
         try
@@ -610,7 +705,7 @@ public static class Program
     {
         var bot = NewBot();
         SetTwitchBroadcasterWithoutFlag(bot.CPH);
-        bot.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v1.0.1\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.0.1\"}";
+        bot.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.0.0\"}";
 
         // Trigger settings, custom language, updater, and counter operations
         bot.CPH.Args["counterLanguage"] = "custom";
@@ -619,6 +714,7 @@ public static class Program
         bot.CPH.Args["counterUpdateNotifyChat"] = "true";
         bot.CPH.Args["counterAllowNegative"] = "true";
         bot.CPH.Args["counterDeleteConfirmSeconds"] = "60";
+        bot.CPH.Args["rawInput"] = "stable";
 
         bot.CheckUpdateManual();
 
@@ -651,5 +747,237 @@ public static class Program
         Assert(bot.CPH.GlobalPersisted.ContainsKey("COUNTER_fail") &&
                bot.CPH.GlobalPersisted["COUNTER_fail"].ToString().Contains("\"Visible\":false"),
             "COUNTER_fail persisted JSON reflects Visible=false after hide");
+    }
+
+    private static void TestSettingsJsonAtomicPersistenceAndBackupRotation()
+    {
+        var bot = NewBot();
+        var s = CPHInline.CounterSettings.CreateDefaults();
+        s.DefaultAction = "+";
+        s.AllowNegative = false;
+        s.DeleteConfirmSeconds = 45;
+        s.BroadcastWebSocketEvents = false;
+        s.PlusMinRights = "User";
+        s.MinusMinRights = "VIP";
+        s.SetMinRights = "Broadcaster";
+        s.Language = "en";
+        s.UpdateChannel = "stable";
+        s.DebugMode = true;
+        s.CustomMessages["counterMsgStatus"] = "CUSTOM:%amount%";
+
+        Assert(bot.CallSaveSettings(s), "SaveSettings returns true");
+        Assert(File.Exists(bot.CallGetSettingsFilePath()), "settings.json written to plugins/sbot_counter/data/settings.json");
+        Assert(!File.Exists(bot.CallGetSettingsFilePath() + ".tmp"), "atomic .tmp file cleaned up");
+
+        var loaded = bot.CallLoadSettings(forceReload: true);
+        Assert(loaded.DefaultAction == "+", "settings.json DefaultAction roundtrips");
+        Assert(!loaded.AllowNegative, "settings.json AllowNegative roundtrips");
+        Assert(loaded.DeleteConfirmSeconds == 45, "settings.json DeleteConfirmSeconds roundtrips");
+        Assert(!loaded.BroadcastWebSocketEvents, "settings.json BroadcastWebSocketEvents roundtrips");
+        Assert(loaded.PlusMinRights == "User" && loaded.MinusMinRights == "VIP" && loaded.SetMinRights == "Broadcaster", "settings.json rights roundtrip");
+        Assert(loaded.Language == "en" && loaded.UpdateChannel == "stable" && loaded.DebugMode, "settings.json language/channel/debug roundtrip");
+        Assert(loaded.CustomMessages["counterMsgStatus"] == "CUSTOM:%amount%", "settings.json CustomMessages roundtrip");
+
+        // Backup rotation: 13 saves -> max 10 backups kept
+        for (int i = 0; i < 13; i++)
+        {
+            s.DeleteConfirmSeconds = 30 + i;
+            bot.CallSaveSettings(s);
+        }
+        string[] backups = Directory.GetFiles(bot.CallGetSettingsBackupsDirectory(), "settings_*.json");
+        Assert(backups.Length == 10, "backup rotation keeps exactly 10 latest backups in data/backups/");
+
+        // Verify settings.json drives Execute() defaults (PlusMinRights=User, DefaultAction="+", AllowNegative=false)
+        SetMod(bot.CPH);
+        bot.CPH.Args["command"] = "!gui_test";
+        bot.CPH.Args["rawInput"] = "create global";
+        bot.Execute();
+
+        SetViewer(bot.CPH);
+        bot.CPH.SentMessages.Clear();
+        bot.CPH.BroadcastJsons.Clear();
+        bot.CPH.Args["rawInput"] = ""; // DefaultAction="+" -> Viewer allowed via PlusMinRights="User"!
+        bool okPlus = bot.Execute();
+        Assert(okPlus && (int)bot.CPH.Args["COUNTER_Amount"] == 1, "settings.json DefaultAction='+' and PlusMinRights='User' applied in Execute()");
+        Assert(bot.CPH.BroadcastJsons.Count == 0, "settings.json BroadcastWebSocketEvents=false suppresses WebSocket broadcast");
+
+        // Action argument overrides settings.json
+        bot.CPH.Args["COUNTER_plus_min_rights"] = "Broadcaster";
+        bot.CPH.SentMessages.Clear();
+        Assert(!bot.Execute() && bot.CPH.SentMessages[0].Contains("permission"), "per-action COUNTER_plus_min_rights overrides settings.json");
+    }
+
+    private static void TestLegacyMigrationAndHasLegacySettings()
+    {
+        // 1. Fresh bot -> HasLegacySettings() == false
+        var fresh = NewBot();
+        Assert(!fresh.CallHasLegacySettings(), "fresh bot has no legacy settings");
+
+        // 2. Bot with ONLY unmodified DE/EN default messages -> HasLegacySettings() == false
+        var defOnly = NewBot();
+        defOnly.CPH.SetGlobalVar("SBOT_COUNTER_counterMsgStatus", "📊 Counter '%name%' [%category%]: %amount%", true);
+        defOnly.CPH.SetGlobalVar("SBOT_COUNTER_counterMsgCreated", "✅ Counter '%name%' created! [Type: %type% | Category: %category%]", true);
+        Assert(!defOnly.CallHasLegacySettings(), "unmodified DE/EN default messages are ignored by HasLegacySettings()");
+
+        // 3. Bot with real legacy settings -> HasLegacySettings() == true and auto-migrates on first LoadSettings()
+        var leg = NewBot();
+        leg.CPH.SetGlobalVar("SBOT_COUNTER_counterLanguage", "custom", true);
+        leg.CPH.SetGlobalVar("SBOT_COUNTER_counterAllowNegative", "false", true);
+        leg.CPH.SetGlobalVar("SBOT_COUNTER_counterDeleteConfirmSeconds", "25", true);
+        leg.CPH.SetGlobalVar("SBOT_COUNTER_counterMsgStatus", "LEG:%name%=%amount%", true);
+        Assert(leg.CallHasLegacySettings(), "real legacy globals trigger HasLegacySettings()=true");
+
+        var migrated = leg.CallLoadSettings();
+        Assert(migrated.Language == "custom", "auto-migration preserves language='custom'");
+        Assert(!migrated.AllowNegative, "auto-migration preserves AllowNegative=false");
+        Assert(migrated.DeleteConfirmSeconds == 25, "auto-migration preserves DeleteConfirmSeconds=25");
+        Assert(migrated.CustomMessages["counterMsgStatus"] == "LEG:%name%=%amount%", "auto-migration preserves custom message");
+        Assert(File.Exists(leg.CallGetSettingsFilePath()), "auto-migration writes settings.json");
+    }
+
+    private static void TestDualChannelUpdaterDevUpgradeAndRollback(string importSb, string updateSb)
+    {
+        // 1. Default channel on 2.0.0-dev is 'dev': queries commits/dev and formats 'v2.0.0-dev (a1b2c3d)'
+        var botDev = NewBot();
+        SetTwitchBroadcasterWithoutFlag(botDev.CPH);
+        string requestedApi = "";
+        botDev.FakeFetchRelease = (u, t) =>
+        {
+            requestedApi = u;
+            return "{\"sha\":\"a1b2c3d4e5f678901234567890abcdef12345678\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/commit/a1b2c3d\"}";
+        };
+        botDev.CheckUpdateManual();
+        Assert(requestedApi.EndsWith("/commits/dev"), "default dev branch queries commits/dev");
+        Assert(botDev.CPH.SentMessages[0].Contains("v2.0.0-dev (a1b2c3d)"), "dev update message shows clean v2.0.0-dev (shortSha) format");
+        Assert(!botDev.CPH.SentMessages[0].Contains("vdev-"), "dev update message never shows broken vdev-... prefix");
+
+        // 2. Invalid commit SHA rejected
+        var botBadSha = NewBot();
+        SetTwitchBroadcasterWithoutFlag(botBadSha.CPH);
+        botBadSha.FakeFetchRelease = (u, t) => "{\"sha\":\"../../evil\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/commits/dev\"}";
+        botBadSha.CheckUpdateManual();
+        Assert(botBadSha.CPH.SentMessages[0].Contains("fehlgeschlagen"), "unsafe dev commit SHA rejected");
+
+        // 3. Download dev update -> updates/dev-a1b2c3d/update.sb + sets installed_dev_sha
+        var botDevDl = NewBot();
+        SetTwitchBroadcasterWithoutFlag(botDevDl.CPH);
+        botDevDl.FakeFetchRelease = (u, t) => "{\"sha\":\"a1b2c3d4e5f678901234567890abcdef12345678\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/commit/a1b2c3d\"}";
+        string rawDevUrl = "";
+        botDevDl.FakeDownloadImport = (u, t) => { rawDevUrl = u; return updateSb; };
+        botDevDl.DownloadUpdate();
+        string devDir = Path.Combine(Path.Combine(botDevDl.FakePluginRootDir, "updates"), "dev-a1b2c3d");
+        Assert(rawDevUrl.EndsWith("/dev/update.sb"), "dev download fetches from /dev/update.sb");
+        Assert(File.Exists(Path.Combine(devDir, "update.sb")), "dev update written to updates/dev-a1b2c3d/update.sb");
+        Assert(botDevDl.CPH.GetGlobalVar<string>("SBOT_COUNTER_installed_dev_sha", true) == "a1b2c3d", "installed_dev_sha saved after dev download");
+
+        // Subsequent !counterUpdate reports up-to-date when installed_dev_sha matches
+        botDevDl.CPH.SentMessages.Clear();
+        botDevDl.FakeNow = botDevDl.FakeNow.AddSeconds(30);
+        botDevDl.CheckUpdateManual();
+        Assert(botDevDl.CPH.SentMessages[0].Contains("neuesten Stand"), "matching installed_dev_sha reports up to date");
+
+        // 4. Upgrade from 2.0.0-dev to stable 2.0.0 (pre-release -> stable release of same version!)
+        var botUpgr = NewBot();
+        SetTwitchBroadcasterWithoutFlag(botUpgr.CPH);
+        botUpgr.CPH.Args["rawInput"] = "stable";
+        botUpgr.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.0.0\"}";
+        botUpgr.CheckUpdateManual();
+        Assert(botUpgr.CPH.GetGlobalVar<string>("SBOT_COUNTER_update_available", true) == "true", "2.0.0 stable counts as newer than 2.0.0-dev");
+
+        // 5. Rollback from 2.0.0-dev to older stable 1.0.2 via '!counterGetUpdate stable'
+        var botRollback = NewBot();
+        SetTwitchBroadcasterWithoutFlag(botRollback.CPH);
+        botRollback.CPH.Args["rawInput"] = "stable";
+        botRollback.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v1.0.2\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v1.0.2\"}";
+        botRollback.FakeDownloadImport = (u, t) => updateSb;
+        botRollback.DownloadUpdate();
+        string rollbackPath = Path.Combine(Path.Combine(Path.Combine(botRollback.FakePluginRootDir, "updates"), "1.0.2"), "update.sb");
+        Assert(File.Exists(rollbackPath), "!counterGetUpdate stable allows rollback download from 2.0.0-dev to 1.0.2");
+    }
+
+    private static void TestCounterRegistryAndXamlValidation(string mainCsText)
+    {
+        // 1. Registry lifecycle & COUNTER_* isolation
+        var bot = NewBot();
+        SetMod(bot.CPH);
+        bot.CPH.Args["command"] = "!kills";
+        bot.CPH.Args["rawInput"] = "create global";
+        bot.Execute();
+
+        string regRaw = bot.CPH.GetGlobalVar<string>("SBOT_COUNTER_known_counters", true);
+        Assert(!string.IsNullOrEmpty(regRaw) && regRaw.Contains("COUNTER_kills"), "SBOT_COUNTER_known_counters registers COUNTER_kills");
+
+        bot.CPH.Args["rawInput"] = "delete";
+        bot.Execute();
+        bot.CPH.Args["rawInput"] = "delete";
+        bot.Execute();
+        string regAfterDel = bot.CPH.GetGlobalVar<string>("SBOT_COUNTER_known_counters", true);
+        Assert(!regAfterDel.Contains("COUNTER_kills"), "SBOT_COUNTER_known_counters removes deleted counter");
+
+        // 2. Ensure no 'using System.Windows.Shapes;' (CS0104 guard)
+        Assert(!mainCsText.Contains("using System.Windows.Shapes;"), "main.cs never imports System.Windows.Shapes");
+
+        // 3. XAML well-formedness & mandatory controls check
+        string xaml = bot.CallBuildSettingsXaml();
+        var doc = new XmlDocument();
+        doc.LoadXml(xaml);
+        Assert(doc.DocumentElement != null && doc.DocumentElement.Name == "Window", "XAML root element is Window");
+
+        string[] requiredNames = new string[]
+        {
+            "NavBtn0", "NavBtn1", "NavBtn2", "NavBtn3", "NavBtn4", "NavBtn5",
+            "TabPanel0", "TabPanel1", "TabPanel2", "TabPanel3", "TabPanel4", "TabPanel5",
+            "BdChanStable", "RbChanStable", "BdChanDev", "RbChanDev",
+            "BdUpdBanner", "TxtUpdBannerVer", "TxtUpdBannerStatus",
+            "BtnCheckNow", "BtnDlUpdate", "BtnRollback", "BtnOpenUpdDir",
+            "EllLiveDot", "TxtLiveBadge", "TxtLiveBox", "PnlChangelogList",
+            "ListCounters", "BtnCreateCounter", "ListMsgs", "TxtMsgEditor"
+        };
+        for (int i = 0; i < requiredNames.Length; i++)
+        {
+            Assert(xaml.Contains("x:Name=\"" + requiredNames[i] + "\""), "XAML defines x:Name=\"" + requiredNames[i] + "\"");
+        }
+    }
+
+    private static void TestAutoDiscoverCountersFromGlobals()
+    {
+        // 1. Pre-existing COUNTER_* GlobalVars (e.g. from v1.0.x) without SBOT_COUNTER_known_counters
+        var bot = NewBot();
+        bot.CPH.SetGlobalVar("COUNTER_fail", "{\"Visible\":true,\"Name\":\"fail\",\"Type\":\"Global\",\"Category\":\"General\",\"Amount\":7}", true);
+        bot.CPH.SetGlobalVar("COUNTER_deaths_Valorant", "{\"Visible\":false,\"Name\":\"deaths\",\"Type\":\"Specific\",\"Category\":\"Valorant\",\"Amount\":12}", true);
+        bot.CPH.SetGlobalVar("COUNTER_unrelated_string", "not a json counter", true);
+        bot.CPH.SetGlobalVar("COUNTER_unrelated_json", "{\"Foo\":\"Bar\"}", true);
+        bot.CPH.SetGlobalVar("some_other_var", 42, true);
+        bot.CPH.Logs.Clear();
+
+        int found = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(found == 2, "auto-discovers exactly 2 valid COUNTER_* GlobalVars");
+
+        List<string> known = bot.CallGetKnownCounterVarNames();
+        Assert(known.Count == 2, "registry contains 2 counters after auto-discovery");
+        Assert(known.Contains("COUNTER_fail"), "registry contains COUNTER_fail");
+        Assert(known.Contains("COUNTER_deaths_Valorant"), "registry contains COUNTER_deaths_Valorant");
+        Assert(!known.Contains("COUNTER_unrelated_string"), "non-JSON COUNTER_* var is ignored");
+        Assert(!known.Contains("COUNTER_unrelated_json"), "non-counter JSON COUNTER_* var is ignored");
+        Assert(bot.CPH.Logs.Count == 0, "non-JSON COUNTER_* var causes no warning log spam");
+
+        // 2. Second run is idempotent (0 newly added)
+        int secondRun = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(secondRun == 0, "second auto-discovery run is idempotent (0 new)");
+
+        // 3. Externally removed counter is pruned from registry on next sync
+        bot.CPH.UnsetGlobalVar("COUNTER_fail", true);
+        int afterPrune = bot.CallDiscoverAndSyncKnownCounters();
+        Assert(afterPrune == 0, "pruning returns 0 newly added");
+        List<string> knownAfterPrune = bot.CallGetKnownCounterVarNames();
+        Assert(knownAfterPrune.Count == 1 && knownAfterPrune[0] == "COUNTER_deaths_Valorant", "deleted external counter is pruned from registry");
+
+        // 4. First LoadSettings() auto-discovers existing counters even when no legacy settings exist
+        var botFresh = NewBot();
+        botFresh.CPH.SetGlobalVar("COUNTER_wins", "{\"Visible\":true,\"Name\":\"wins\",\"Type\":\"Global\",\"Category\":\"General\",\"Amount\":3}", true);
+        botFresh.CallLoadSettings(forceReload: true);
+        List<string> knownFromLoad = botFresh.CallGetKnownCounterVarNames();
+        Assert(knownFromLoad.Count == 1 && knownFromLoad[0] == "COUNTER_wins", "LoadSettings auto-discovers existing COUNTER_* GlobalVars");
+        Assert(!File.Exists(botFresh.CallGetSettingsFilePath()), "LoadSettings does not create settings.json when only counters exist and no legacy settings");
     }
 }
