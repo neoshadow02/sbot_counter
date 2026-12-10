@@ -5660,6 +5660,8 @@ public class CPHInline
             runAsyncUpdateCheck(rbChanDev.IsChecked == true ? "dev" : "stable", true);
         };
 
+        Action saveGuiSettingsSilent = null;
+
         btnDlUpdate.Click += delegate
         {
             string selChan = rbChanDev.IsChecked == true ? "dev" : "stable";
@@ -5677,12 +5679,18 @@ public class CPHInline
                         btnDlUpdate.IsEnabled = true;
                         if (dl.Success)
                         {
+                            if (!dl.CopiedToClipboard && !string.IsNullOrEmpty(dl.FilePath) && File.Exists(dl.FilePath))
+                            {
+                                try { Clipboard.SetText(File.ReadAllText(dl.FilePath, Encoding.UTF8)); } catch { }
+                            }
+                            if (saveGuiSettingsSilent != null) saveGuiSettingsSilent();
                             styleUpdateBanner("ok");
-                            string clipNote = dl.CopiedToClipboard ? " & in Zwischenablage kopiert" : "";
-                            string msg = $"Update v{dl.DisplayVersion} gespeichert ({FormatChatSafePath(dl.FilePath, false)}){clipNote}!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.";
-                            txtUpdBannerStatus.Text = $"Heruntergeladen: v{dl.DisplayVersion}";
-                            setStatus($"Update v{dl.DisplayVersion} bereit.", brush(34, 197, 94));
+                            string version = "v" + dl.DisplayVersion;
+                            string msg = "Update " + version + " gespeichert (" + FormatChatSafePath(dl.FilePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.";
+                            txtUpdBannerStatus.Text = $"Heruntergeladen: {version}";
+                            setStatus($"Update {version} bereit.", brush(34, 197, 94));
                             MessageBox.Show(win, msg, "Update heruntergeladen", MessageBoxButton.OK, MessageBoxImage.Information);
+                            win.Close();
                         }
                         else
                         {
@@ -5729,12 +5737,18 @@ public class CPHInline
                         txtUpdBannerVer.Text = $"v{ScriptVersion} (STABLE)";
                         if (dl.Success)
                         {
+                            if (!dl.CopiedToClipboard && !string.IsNullOrEmpty(dl.FilePath) && File.Exists(dl.FilePath))
+                            {
+                                try { Clipboard.SetText(File.ReadAllText(dl.FilePath, Encoding.UTF8)); } catch { }
+                            }
+                            if (saveGuiSettingsSilent != null) saveGuiSettingsSilent();
                             styleUpdateBanner("ok");
-                            string clipNote = dl.CopiedToClipboard ? " & in Zwischenablage kopiert" : "";
-                            string msg = $"Stable-Rollback v{dl.DisplayVersion} gespeichert ({FormatChatSafePath(dl.FilePath, false)}){clipNote}!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.";
-                            txtUpdBannerStatus.Text = $"Stable-Rollback v{dl.DisplayVersion} bereit.";
-                            setStatus($"Stable-Rollback v{dl.DisplayVersion} gespeichert.", brush(34, 197, 94));
+                            string version = "v" + dl.DisplayVersion;
+                            string msg = "Rollback auf " + version + " gespeichert (" + FormatChatSafePath(dl.FilePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.";
+                            txtUpdBannerStatus.Text = $"Stable-Rollback {version} bereit.";
+                            setStatus($"Stable-Rollback {version} gespeichert.", brush(34, 197, 94));
                             MessageBox.Show(win, msg, "Stable Rollback bereit", MessageBoxButton.OK, MessageBoxImage.Information);
+                            win.Close();
                         }
                         else
                         {
@@ -6112,6 +6126,34 @@ public class CPHInline
             working = CounterSettings.CreateDefaults();
             bindToUi(working);
             setStatus("Standardwerte geladen — zum Übernehmen auf 'Speichern' klicken.", brush(245, 158, 11));
+        };
+
+        saveGuiSettingsSilent = delegate
+        {
+            if (cmbDefaultAction.SelectedItem != null)
+                working.DefaultAction = NormalizeDefaultAction(cmbDefaultAction.SelectedItem.ToString());
+
+            if (int.TryParse(txtDeleteConfirmSec.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delSec))
+                working.DeleteConfirmSeconds = ClampInt(delSec, 5, 300);
+
+            working.AllowNegative = chkAllowNegative.IsChecked == true;
+            working.BroadcastWebSocketEvents = chkBroadcastWs.IsChecked == true;
+
+            working.PlusMinRights = NormalizeRight(cmbRightPlus.SelectedItem != null ? cmbRightPlus.SelectedItem.ToString() : "Moderator");
+            working.MinusMinRights = NormalizeRight(cmbRightMinus.SelectedItem != null ? cmbRightMinus.SelectedItem.ToString() : "Moderator");
+            working.SetMinRights = NormalizeRight(cmbRightSet.SelectedItem != null ? cmbRightSet.SelectedItem.ToString() : "Moderator");
+            working.CreateMinRights = NormalizeRight(cmbRightCreate.SelectedItem != null ? cmbRightCreate.SelectedItem.ToString() : "Moderator");
+            working.DeleteMinRights = NormalizeRight(cmbRightDelete.SelectedItem != null ? cmbRightDelete.SelectedItem.ToString() : "Moderator");
+            working.ShowMinRights = NormalizeRight(cmbRightShow.SelectedItem != null ? cmbRightShow.SelectedItem.ToString() : "Moderator");
+            working.HideMinRights = NormalizeRight(cmbRightHide.SelectedItem != null ? cmbRightHide.SelectedItem.ToString() : "Moderator");
+
+            working.Language = cmbLang.SelectedItem != null ? NormalizeLanguage(cmbLang.SelectedItem.ToString()) : "de";
+            working.UpdateChannel = rbChanDev.IsChecked == true ? "dev" : "stable";
+            working.CheckForUpdates = chkAutoUpd.IsChecked == true;
+            working.UpdateNotifyChat = chkNotifyChat.IsChecked == true;
+            working.DebugMode = chkDebug.IsChecked == true;
+
+            SaveSettings(working);
         };
 
         btnSave.Click += delegate
