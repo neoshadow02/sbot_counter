@@ -38,5 +38,6 @@
     "counter",
     "obs",
     "utility"
-  ]
+  ],
+  "streamerBotVersionRange": ">=1.0.7 <2.0.0"
 }
