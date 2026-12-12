@@ -304,6 +304,9 @@ Dieses Projekt unterstützt den **Dual-Channel-Standard** (`stable` für GitHub 
 | `!counterGetUpdate force full` | **Nur Broadcaster** *(oder Editor-Test)* | Lädt gezielt das komplette `import.sb` herunter |
 | `!counterGetUpdate stable` | **Nur Broadcaster** *(oder Editor-Test)* | **Rollback / Wechsel auf Stable:** Lädt das neueste Stable-Release (`update.sb`), auch von `-dev`-Builds |
 
+### 🔐 Integritätsprüfung (SHA256SUMS)
+- Jeder Download von [import.sb](import.sb) oder [update.sb](update.sb) wird vom C#-Updater automatisch gegen die zugehörige [SHA256SUMS](SHA256SUMS) vom selben Release-Tag bzw. Commit-SHA geprüft. Bei einer Hash-Abweichung oder fehlender Prüfsumme wird der Download aus Sicherheitsgründen abgebrochen.
+
 ### 🔐 Privates GitHub-Repository: Token erforderlich!
 
 > [!IMPORTANT]
