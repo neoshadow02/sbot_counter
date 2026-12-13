@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "repo": "sbot_counter",
+  "owner": "neoshadow02",
+  "name": "Universal Counter",
+  "icon": "🔢",
+  "category": "Utilities",
+  "description": "Beliebig viele benutzerdefinierte Stream-Zähler (Tode, Siege, Wins) inkl. Textdatei-Export für OBS und Settings-GUI.",
+  "author": "neoshadow02",
+  "license": "MIT",
+  "version": "2.0.0-dev",
+  "visibility": "public",
+  "minStreamerBotVersion": "1.0.7",
+  "requires": {
+    "plugins": [],
+    "obs": false,
+    "ttsEngine": false,
+    "os": "windows"
+  },
+  "channels": {
+    "stable": "main",
+    "dev": "dev"
+  },
+  "packages": {
+    "import": "import.sb",
+    "update": "update.sb",
+    "sums": "SHA256SUMS"
+  },
+  "openGuiAction": "[Counter] - Settings GUI - Open GUI",
+  "vars": {
+    "scriptVersion": "SBOT_COUNTER_script_version",
+    "updateChannel": "SBOT_COUNTER_counterUpdateChannel",
+    "installedDevSha": "SBOT_COUNTER_installed_dev_sha",
+    "language": "SBOT_COUNTER_counterLanguage"
+  },
+  "hasOverlay": false,
+  "tags": [
+    "counter",
+    "obs",
+    "utility"
+  ],
+  "streamerBotVersionRange": ">=1.0.7 <2.0.0"
+}

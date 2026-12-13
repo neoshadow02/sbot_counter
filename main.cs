@@ -22,6 +22,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -54,6 +55,9 @@ public class CPHInline
     private const string GitHubReleasesWebUrl = "https://github.com/" + GitHubRepoOwner + "/" + GitHubRepoName + "/releases";
     private const string GitHubReleaseUrlPrefix = "https://github.com/" + GitHubRepoOwner + "/" + GitHubRepoName + "/";
     private const string GitHubRawFileUrlTemplate = "https://raw.githubusercontent.com/" + GitHubRepoOwner + "/" + GitHubRepoName + "/{0}/{1}";
+    private const bool RequireSha256Verification = true; // Strict supply-chain integrity check against SHA256SUMS
+    private const string Sha256SumsFileName = "SHA256SUMS";
+    private const int MaxSha256SumsBytes = 64 * 1024;
 
     private const string PluginsRootFolderName = "plugins";
     private const string PluginUpdatesFolderName = "updates";
@@ -125,7 +129,7 @@ public class CPHInline
         RegexTimeout);
 
     private static readonly Regex StrictCommitShaRegex = new Regex(
-        @"^[0-9a-fA-F]{7,40}$",
+        @"^[0-9a-fA-F]{7,64}$",
         RegexOptions.Compiled,
         RegexTimeout);
 
@@ -139,6 +143,7 @@ public class CPHInline
         "counterMsgStatus",
         "counterMsgUpdated",
         "counterMsgVisibilityChanged",
+        "counterMsgVisibilityChangedAll",
         "counterMsgStateVisible",
         "counterMsgStateHidden",
         "counterMsgCreated",
@@ -299,21 +304,33 @@ public class CPHInline
                     return HandleCreate(counterName, parts, twitchCategory, lang, settings);
                 }
 
+                // 2. SHOW / HIDE (supports current default, explicit category, 'global'/'general', or 'all'/'alle')
+                if (string.Equals(firstArg, "show", StringComparison.OrdinalIgnoreCase))
+                {
+                    return HandleVisibility(counterName, parts, true, twitchCategory, lang, settings);
+                }
+                if (string.Equals(firstArg, "hide", StringComparison.OrdinalIgnoreCase))
+                {
+                    return HandleVisibility(counterName, parts, false, twitchCategory, lang, settings);
+                }
+
                 // Resolve existing counter (Specific for current category first, then Global)
                 string targetVarName = ResolveVarName(counterName, twitchCategory, out Dictionary<string, object> counter);
                 if (counter == null || string.IsNullOrEmpty(targetVarName))
                 {
+                    LogDebug($"Counter '{counterName}' not found (category='{twitchCategory}').");
                     SafeSendMessage(Msg("counterMsgNotFound", lang)
                         .Replace("%name%", counterName)
                         .Replace("%category%", twitchCategory));
                     return false;
                 }
 
-                // 2. STATUS
+                // 3. STATUS
                 if (string.Equals(firstArg, "status", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(firstArg))
                 {
                     SetOutputArguments(counter);
                     int currentVal = GetCounterAmount(counter);
+                    LogDebug($"Status '{counterName}' (var='{targetVarName}'): amount={currentVal}, type='{GetCounterField(counter, "Type", "Global")}'");
                     SafeSendMessage(Msg("counterMsgStatus", lang)
                         .Replace("%name%", GetCounterField(counter, "Name", counterName))
                         .Replace("%category%", GetCounterField(counter, "Category", "General"))
@@ -322,33 +339,21 @@ public class CPHInline
                     return true;
                 }
 
-                // 3. DELETE (Two-step confirmation with expiry)
+                // 4. DELETE (Two-step confirmation with expiry)
                 if (string.Equals(firstArg, "delete", StringComparison.OrdinalIgnoreCase))
                 {
+                    LogDebug($"Delete requested for '{counterName}' (var='{targetVarName}').");
                     return HandleDelete(targetVarName, counterName, counter, lang, settings);
-                }
-
-                // 4. SHOW / HIDE
-                if (string.Equals(firstArg, "show", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!CheckPermission("COUNTER_show_min_rights", settings.ShowMinRights, lang)) return false;
-                    SetVisibility(targetVarName, counterName, counter, true, lang);
-                    SetOutputArguments(counter);
-                    return false;
-                }
-                if (string.Equals(firstArg, "hide", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!CheckPermission("COUNTER_hide_min_rights", settings.HideMinRights, lang)) return false;
-                    SetVisibility(targetVarName, counterName, counter, false, lang);
-                    SetOutputArguments(counter);
-                    return false;
                 }
 
                 // 5. MATH OPERATORS (+, -, =)
                 if (firstArg == "+" || firstArg == "-" || firstArg == "=")
                 {
+                    LogDebug($"Math operator '{firstArg}' on '{counterName}' (var='{targetVarName}', compactOperand='{compactOperand}').");
                     return HandleMathOperator(targetVarName, counterName, counter, firstArg, parts, compactOperand, lang, settings);
                 }
+
+                LogDebug($"Unknown action '{firstArg}' for counter '{counterName}'.");
 
                 SafeSendMessage(Msg("counterMsgUnknownAction", lang)
                     .Replace("%name%", counterName)
@@ -413,6 +418,131 @@ public class CPHInline
             .Replace("%category%", category)
             .Replace("%amount%", "0"));
         return false; // Stop downstream sub-actions (e.g. sound/notification) on create
+    }
+
+    private bool HandleVisibility(string counterName, string[] parts, bool visible, string twitchCategory, string lang, CounterSettings settings)
+    {
+        string permArg = visible ? "COUNTER_show_min_rights" : "COUNTER_hide_min_rights";
+        string permDefault = visible ? settings.ShowMinRights : settings.HideMinRights;
+        if (!CheckPermission(permArg, permDefault, lang))
+            return false;
+
+        string explicitTarget = parts.Length > 1
+            ? string.Join(" ", parts, 1, parts.Length - 1).Trim()
+            : "";
+
+        // 1. Default (no parameter): current Twitch category first, fallback to Global
+        if (string.IsNullOrEmpty(explicitTarget))
+        {
+            string resolvedVar = ResolveVarName(counterName, twitchCategory, out Dictionary<string, object> resolvedCounter);
+            if (resolvedCounter == null || string.IsNullOrEmpty(resolvedVar))
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", twitchCategory));
+                return false;
+            }
+
+            SetVisibility(resolvedVar, counterName, resolvedCounter, visible, lang);
+            SetOutputArguments(resolvedCounter);
+            return false;
+        }
+
+        // 2. All variants of this counter (Global + all Specific categories)
+        if (string.Equals(explicitTarget, "all", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(explicitTarget, "alle", StringComparison.OrdinalIgnoreCase))
+        {
+            List<KeyValuePair<string, Dictionary<string, object>>> matches = FindAllCountersForName(counterName);
+            if (matches.Count == 0)
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", explicitTarget));
+                return false;
+            }
+
+            string currentSpecVar = BuildVarName(counterName, "Specific", twitchCategory);
+            string globalVar = BuildVarName(counterName, "Global", "General");
+            Dictionary<string, object> preferredOutput = null;
+            Dictionary<string, object> globalOutput = null;
+
+            for (int i = 0; i < matches.Count; i++)
+            {
+                string varName = matches[i].Key;
+                Dictionary<string, object> data = matches[i].Value;
+                data["Visible"] = visible;
+                SaveCounter(varName, data);
+                BroadcastCounterEvent("visibility", data);
+
+                if (string.Equals(varName, currentSpecVar, StringComparison.OrdinalIgnoreCase))
+                    preferredOutput = data;
+                else if (string.Equals(varName, globalVar, StringComparison.OrdinalIgnoreCase))
+                    globalOutput = data;
+            }
+
+            SetOutputArguments(preferredOutput ?? globalOutput ?? matches[0].Value);
+
+            string stateText = visible ? Msg("counterMsgStateVisible", lang) : Msg("counterMsgStateHidden", lang);
+            SafeSendMessage(Msg("counterMsgVisibilityChangedAll", lang)
+                .Replace("%name%", counterName)
+                .Replace("%count%", matches.Count.ToString(CultureInfo.InvariantCulture))
+                .Replace("%state%", stateText));
+            return false;
+        }
+
+        // 3. Explicit Global counter
+        if (string.Equals(explicitTarget, "global", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(explicitTarget, "general", StringComparison.OrdinalIgnoreCase))
+        {
+            string globalVarName = BuildVarName(counterName, "Global", "General");
+            Dictionary<string, object> globalCounter = GetCounter(globalVarName);
+            if (globalCounter == null)
+            {
+                SafeSendMessage(Msg("counterMsgNotFound", lang)
+                    .Replace("%name%", counterName)
+                    .Replace("%category%", "General"));
+                return false;
+            }
+
+            SetVisibility(globalVarName, counterName, globalCounter, visible, lang);
+            SetOutputArguments(globalCounter);
+            return false;
+        }
+
+        // 4. Explicit category-specific counter (exact lookup + case-insensitive fallback)
+        string targetCategory = TruncateString(explicitTarget, MaxCategoryLength);
+        string specificVarName = BuildVarName(counterName, "Specific", targetCategory);
+        Dictionary<string, object> specificCounter = GetCounter(specificVarName);
+        string matchedVarName = specificVarName;
+
+        if (specificCounter == null)
+        {
+            List<KeyValuePair<string, Dictionary<string, object>>> allForName = FindAllCountersForName(counterName);
+            for (int i = 0; i < allForName.Count; i++)
+            {
+                string candidateVar = allForName[i].Key;
+                Dictionary<string, object> candidateData = allForName[i].Value;
+                if (string.Equals(candidateVar, specificVarName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(GetCounterField(candidateData, "Category", ""), targetCategory, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedVarName = candidateVar;
+                    specificCounter = candidateData;
+                    break;
+                }
+            }
+        }
+
+        if (specificCounter == null)
+        {
+            SafeSendMessage(Msg("counterMsgNotFound", lang)
+                .Replace("%name%", counterName)
+                .Replace("%category%", targetCategory));
+            return false;
+        }
+
+        SetVisibility(matchedVarName, counterName, specificCounter, visible, lang);
+        SetOutputArguments(specificCounter);
+        return false;
     }
 
     private bool HandleDelete(string targetVarName, string counterName, Dictionary<string, object> counter, string lang, CounterSettings settings)
@@ -1060,6 +1190,18 @@ public class CPHInline
             return dl;
         }
 
+        if (RequireSha256Verification)
+        {
+            string shaFileName = targetFileKind == "update" ? "update.sb" : "import.sb";
+            string sumsUrl = string.Format(CultureInfo.InvariantCulture, GitHubRawFileUrlTemplate, Uri.EscapeDataString(info.RefForRaw), Sha256SumsFileName);
+            string sumsContent = HttpGetBounded(sumsUrl, "raw.githubusercontent.com", "text/plain", UpdateCheckTimeoutMs, MaxSha256SumsBytes);
+            if (!VerifyPayloadSha256(importContent, shaFileName, sumsContent, out string shaError))
+            {
+                dl.ErrorMessage = "SHA-256-Prüfung fehlgeschlagen: " + shaError;
+                return dl;
+            }
+        }
+
         EnsurePluginDirectoryAndReadmeLink();
 
         string updatesBaseDir = Path.GetFullPath(GetUpdateOutputDirectory());
@@ -1363,22 +1505,158 @@ public class CPHInline
         }
     }
 
-    protected virtual string GetOptionalGitHubToken()
+    private const string DpapiSecretPrefix = "dpapi:";
+
+    private static bool ResolveProtectedDataTypes(out Type pdType, out Type scopeType)
+    {
+        pdType = Type.GetType("System.Security.Cryptography.ProtectedData, System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", false)
+            ?? Type.GetType("System.Security.Cryptography.ProtectedData, System.Security.Cryptography.ProtectedData", false)
+            ?? Type.GetType("System.Security.Cryptography.ProtectedData, System.Security", false);
+        scopeType = Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", false)
+            ?? Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security.Cryptography.ProtectedData", false)
+            ?? Type.GetType("System.Security.Cryptography.DataProtectionScope, System.Security", false);
+        if (pdType == null || scopeType == null)
+        {
+            try
+            {
+                System.Reflection.Assembly asm = System.Reflection.Assembly.Load("System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a");
+                if (asm != null)
+                {
+                    pdType = asm.GetType("System.Security.Cryptography.ProtectedData", false);
+                    scopeType = asm.GetType("System.Security.Cryptography.DataProtectionScope", false);
+                }
+            }
+            catch { }
+        }
+        return pdType != null && scopeType != null;
+    }
+
+    private static bool TryProtectSecretDpapi(string plainText, out string protectedText)
+    {
+        protectedText = null;
+        try
+        {
+            if (!ResolveProtectedDataTypes(out Type pdType, out Type scopeType))
+                return false;
+
+            object currentUserScope = Enum.Parse(scopeType, "CurrentUser");
+            var method = pdType.GetMethod("Protect", new Type[] { typeof(byte[]), typeof(byte[]), scopeType });
+            if (method == null)
+                return false;
+
+            byte[] plainBytes = new UTF8Encoding(false).GetBytes(plainText);
+            byte[] cipherBytes = (byte[])method.Invoke(null, new object[] { plainBytes, null, currentUserScope });
+            if (cipherBytes == null || cipherBytes.Length == 0)
+                return false;
+
+            protectedText = DpapiSecretPrefix + Convert.ToBase64String(cipherBytes);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryUnprotectSecretDpapi(string storedText, out string plainText)
+    {
+        plainText = null;
+        try
+        {
+            if (string.IsNullOrEmpty(storedText) || !storedText.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+                return false;
+
+            if (!ResolveProtectedDataTypes(out Type pdType, out Type scopeType))
+                return false;
+
+            object currentUserScope = Enum.Parse(scopeType, "CurrentUser");
+            var method = pdType.GetMethod("Unprotect", new Type[] { typeof(byte[]), typeof(byte[]), scopeType });
+            if (method == null)
+                return false;
+
+            byte[] cipherBytes = Convert.FromBase64String(storedText.Substring(DpapiSecretPrefix.Length).Trim());
+            byte[] plainBytes = (byte[])method.Invoke(null, new object[] { cipherBytes, null, currentUserScope });
+            if (plainBytes == null)
+                return false;
+
+            plainText = new UTF8Encoding(false).GetString(plainBytes);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    protected string ReadSecretFile(string fileName)
     {
         try
         {
+            string safeName = Path.GetFileName(fileName ?? "");
+            if (string.IsNullOrEmpty(safeName)) return "";
             string dataDir = GetDataDirectory();
-            if (!string.IsNullOrEmpty(dataDir))
+            if (string.IsNullOrEmpty(dataDir)) return "";
+            string path = Path.Combine(dataDir, safeName);
+            if (!File.Exists(path)) return "";
+            string raw = StripControlChars(File.ReadAllText(path, Encoding.UTF8)).Trim();
+            if (raw.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
             {
-                string tokenPath = Path.Combine(dataDir, GitHubTokenFileName);
-                if (File.Exists(tokenPath))
-                {
-                    string cleaned = StripControlChars(File.ReadAllText(tokenPath, Encoding.UTF8)).Trim();
-                    if (!string.IsNullOrEmpty(cleaned)) return cleaned;
-                }
+                return TryUnprotectSecretDpapi(raw, out string decrypted)
+                    ? StripControlChars(decrypted).Trim()
+                    : "";
             }
+            if (!string.IsNullOrEmpty(raw))
+            {
+                try { SaveSecretFile(safeName, raw); } catch { }
+            }
+            return raw;
         }
-        catch { }
+        catch
+        {
+            return "";
+        }
+    }
+
+    protected bool SaveSecretFile(string fileName, string secretValue)
+    {
+        try
+        {
+            string safeName = Path.GetFileName(fileName ?? "");
+            if (string.IsNullOrEmpty(safeName)) return false;
+            string dataDir = GetDataDirectory();
+            if (string.IsNullOrEmpty(dataDir)) return false;
+            Directory.CreateDirectory(dataDir);
+            string path = Path.Combine(dataDir, safeName);
+            string cleaned = StripControlChars(secretValue ?? "").Trim();
+            if (string.IsNullOrEmpty(cleaned))
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            if (!TryProtectSecretDpapi(cleaned, out string toWrite) || string.IsNullOrEmpty(toWrite) || !toWrite.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+            {
+                CPH.LogWarn($"{LogTag} DPAPI nicht verfügbar - Secret wurde NICHT gespeichert (kein Klartext-Fallback).");
+                return false;
+            }
+            string tmpPath = path + ".tmp";
+            File.WriteAllText(tmpPath, toWrite, new UTF8Encoding(false));
+            if (File.Exists(path))
+                File.Replace(tmpPath, path, null);
+            else
+                File.Move(tmpPath, path);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn($"{LogTag} Failed to save secret file: {SanitizeLogText(ex.Message)}");
+            return false;
+        }
+    }
+
+    protected virtual string GetOptionalGitHubToken()
+    {
+        string fileToken = ReadSecretFile(GitHubTokenFileName);
+        if (!string.IsNullOrEmpty(fileToken)) return fileToken;
 
         try
         {
@@ -1807,6 +2085,65 @@ public class CPHInline
         return null;
     }
 
+    private List<KeyValuePair<string, Dictionary<string, object>>> FindAllCountersForName(string counterName)
+    {
+        var results = new List<KeyValuePair<string, Dictionary<string, object>>>();
+        if (string.IsNullOrEmpty(counterName)) return results;
+
+        DiscoverAndSyncKnownCounters();
+
+        string globalVarName = CounterDataPrefix + counterName;
+        string specificPrefix = globalVarName + "_";
+
+        var candidates = new List<string>(GetKnownCounterVarNames());
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (!candidates.Contains(globalVarName))
+            candidates.Add(globalVarName);
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            string varName = candidates[i];
+            if (string.IsNullOrEmpty(varName) || !seen.Add(varName))
+                continue;
+
+            bool isExactGlobal = string.Equals(varName, globalVarName, StringComparison.OrdinalIgnoreCase);
+            bool hasSpecificPrefix = varName.StartsWith(specificPrefix, StringComparison.OrdinalIgnoreCase);
+            if (!isExactGlobal && !hasSpecificPrefix)
+                continue;
+
+            Dictionary<string, object> data = GetCounter(varName);
+            if (!IsValidCounterData(data))
+                continue;
+
+            // Verify JSON Name field so e.g. COUNTER_fail_hard (Name="fail_hard") never collides with 'fail'
+            string storedName = SanitizeCounterName(GetCounterField(data, "Name", ""));
+            if (!string.IsNullOrEmpty(storedName))
+            {
+                if (!string.Equals(storedName, counterName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+            else if (!isExactGlobal)
+            {
+                continue;
+            }
+
+            results.Add(new KeyValuePair<string, Dictionary<string, object>>(varName, data));
+        }
+
+        results.Sort(delegate(KeyValuePair<string, Dictionary<string, object>> a, KeyValuePair<string, Dictionary<string, object>> b)
+        {
+            bool aGlobal = string.Equals(GetCounterField(a.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
+            bool bGlobal = string.Equals(GetCounterField(b.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
+            if (aGlobal != bGlobal) return aGlobal ? -1 : 1;
+            int cmp = StringComparer.OrdinalIgnoreCase.Compare(
+                GetCounterField(a.Value, "Category", ""),
+                GetCounterField(b.Value, "Category", ""));
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.Key, b.Key);
+        });
+
+        return results;
+    }
+
     private Dictionary<string, object> GetCounter(string varName)
     {
         string rawJson = CPH.GetGlobalVar<string>(varName, true);
@@ -2139,6 +2476,61 @@ public class CPHInline
             }
             return Encoding.UTF8.GetString(ms.ToArray());
         }
+    }
+
+    private bool VerifyPayloadSha256(string payloadText, string expectedFileName, string sha256SumsContent, out string error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(sha256SumsContent))
+        {
+            error = "SHA256SUMS fehlt oder konnte nicht geladen werden.";
+            return false;
+        }
+
+        string expectedHash = null;
+        string[] lines = sha256SumsContent.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal))
+                continue;
+
+            int sep = line.IndexOfAny(new char[] { ' ', '\t' });
+            if (sep <= 0)
+                continue;
+
+            string hashPart = line.Substring(0, sep).Trim().ToLowerInvariant();
+            string namePart = line.Substring(sep).Trim().TrimStart('*');
+            if (string.Equals(Path.GetFileName(namePart), expectedFileName, StringComparison.OrdinalIgnoreCase) &&
+                hashPart.Length == 64)
+            {
+                expectedHash = hashPart;
+                break;
+            }
+        }
+
+        if (string.IsNullOrEmpty(expectedHash))
+        {
+            error = "Kein SHA-256-Eintrag für '" + expectedFileName + "' in SHA256SUMS gefunden.";
+            return false;
+        }
+
+        using (var sha = SHA256.Create())
+        {
+            byte[] bytes = new UTF8Encoding(false).GetBytes(payloadText ?? "");
+            byte[] hash = sha.ComputeHash(bytes);
+            var sb = new StringBuilder(64);
+            for (int i = 0; i < hash.Length; i++)
+                sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+            string actualHash = sb.ToString();
+
+            if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Hash-Abweichung für '" + expectedFileName + "' (erwartet: " + expectedHash.Substring(0, 12) + "..., erhalten: " + actualHash.Substring(0, 12) + "...).";
+                return false;
+            }
+        }
+        return true;
     }
 
     private bool ValidateStreamerBotImportPayload(string importContent, out string error)
@@ -2603,6 +2995,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Counter '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Counter '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Counter '%name%' [%category%] ist jetzt %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Alle %count% Counter für '%name%' sind jetzt %state%.";
             case "counterMsgStateVisible": return "eingeblendet";
             case "counterMsgStateHidden": return "ausgeblendet";
             case "counterMsgCreated": return "✅ Counter '%name%' erstellt! [Typ: %type% | Kategorie: %category%]";
@@ -2635,6 +3028,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Counter '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Counter '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Counter '%name%' [%category%] is now %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ All %count% counters for '%name%' are now %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "hidden";
             case "counterMsgCreated": return "✅ Counter '%name%' created! [Type: %type% | Category: %category%]";
@@ -2667,6 +3061,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Contador '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Contador '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ El contador '%name%' [%category%] ahora está %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Todos los %count% contadores de '%name%' ahora están %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "oculto";
             case "counterMsgCreated": return "✅ ¡Contador '%name%' creado! [Tipo: %type% | Categoría: %category%]";
@@ -2699,6 +3094,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Compteur '%name%' [%category%] : %amount%";
             case "counterMsgUpdated": return "📊 Compteur '%name%' [%category%] : %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Le compteur '%name%' [%category%] est maintenant %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Les %count% compteurs pour '%name%' sont maintenant %state%.";
             case "counterMsgStateVisible": return "visible";
             case "counterMsgStateHidden": return "masqué";
             case "counterMsgCreated": return "✅ Compteur '%name%' créé ! [Type : %type% | Catégorie : %category%]";
@@ -2731,6 +3127,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Contador '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Contador '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ O contador '%name%' [%category%] agora está %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Todos os %count% contadores de '%name%' agora estão %state%.";
             case "counterMsgStateVisible": return "visível";
             case "counterMsgStateHidden": return "oculto";
             case "counterMsgCreated": return "✅ Contador '%name%' criado! [Tipo: %type% | Categoria: %category%]";
@@ -2763,6 +3160,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Sayaç '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Sayaç '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ '%name%' [%category%] sayacı artık %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ '%name%' için tüm %count% sayaç artık %state%.";
             case "counterMsgStateVisible": return "görünür";
             case "counterMsgStateHidden": return "gizli";
             case "counterMsgCreated": return "✅ '%name%' sayacı oluşturuldu! [Tür: %type% | Kategori: %category%]";
@@ -2795,6 +3193,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Teller '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Teller '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Teller '%name%' [%category%] is nu %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Alle %count% tellers voor '%name%' zijn nu %state%.";
             case "counterMsgStateVisible": return "zichtbaar";
             case "counterMsgStateHidden": return "verborgen";
             case "counterMsgCreated": return "✅ Teller '%name%' aangemaakt! [Type: %type% | Categorie: %category%]";
@@ -2827,6 +3226,7 @@ public class CPHInline
             case "counterMsgStatus": return "📊 Licznik '%name%' [%category%]: %amount%";
             case "counterMsgUpdated": return "📊 Licznik '%name%' [%category%]: %oldAmount% ➔ %newAmount%";
             case "counterMsgVisibilityChanged": return "👁️ Licznik '%name%' [%category%] jest teraz %state%.";
+            case "counterMsgVisibilityChangedAll": return "👁️ Wszystkie %count% liczniki dla '%name%' są teraz %state%.";
             case "counterMsgStateVisible": return "widoczny";
             case "counterMsgStateHidden": return "ukryty";
             case "counterMsgCreated": return "✅ Licznik '%name%' utworzony! [Typ: %type% | Kategoria: %category%]";
@@ -4082,9 +4482,15 @@ public class CPHInline
             <CheckBox x:Name=""ChkAutoUpd"" Content=""Automatisch auf Updates prüfen (alle 24h)"" Style=""{StaticResource DarkCheckBox}"" Margin=""0,0,0,10""/>
             <CheckBox x:Name=""ChkNotifyChat"" Content=""Bei neuem Update im Twitch-Chat benachrichtigen"" Style=""{StaticResource DarkCheckBox}"" Margin=""0,0,0,14""/>
 
-            <Border Background=""#17171E"" BorderBrush=""#2E2E3E"" BorderThickness=""1"" CornerRadius=""6"" Padding=""10,8"">
-              <TextBlock Text=""💡 Optionales GitHub-Token für private Repos:&#10;plugins\sbot_counter\data\github_token.txt"" Style=""{StaticResource HintStyle}""/>
-            </Border>
+            <Border Height=""1"" Background=""#30303E"" Margin=""0,0,0,12""/>
+            <TextBlock Text=""🔑 GITHUB-TOKEN (OPTIONAL, DPAPI-VERSCHLÜSSELT)"" Style=""{StaticResource CardTitleStyle}""/>
+            <TextBlock x:Name=""TxtTokenStatus"" Text=""Status: wird geprüft..."" Style=""{StaticResource HintStyle}"" Margin=""0,0,0,6""/>
+            <PasswordBox x:Name=""PwdGitHubToken"" Background=""#17171E"" Foreground=""#F0F0F8"" BorderBrush=""#3A3A4C"" BorderThickness=""1"" Padding=""8,5"" CaretBrush=""#F0F0F8"" Margin=""0,0,0,8""/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""8""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions>
+              <Button x:Name=""BtnSaveToken"" Grid.Column=""0"" Content=""🔒 Token verschlüsselt speichern"" Style=""{StaticResource DarkButton}""/>
+              <Button x:Name=""BtnClearToken"" Grid.Column=""2"" Content=""🗑️ Entfernen"" Style=""{StaticResource DangerButton}""/>
+            </Grid>
           </StackPanel>
         </Border>
 
@@ -4602,6 +5008,10 @@ public class CPHInline
         var rbChanDev = (RadioButton)win.FindName("RbChanDev");
         var chkAutoUpd = (CheckBox)win.FindName("ChkAutoUpd");
         var chkNotifyChat = (CheckBox)win.FindName("ChkNotifyChat");
+        var txtTokenStatus = (TextBlock)win.FindName("TxtTokenStatus");
+        var pwdGitHubToken = (PasswordBox)win.FindName("PwdGitHubToken");
+        var btnSaveToken = (Button)win.FindName("BtnSaveToken");
+        var btnClearToken = (Button)win.FindName("BtnClearToken");
         var bdUpdBanner = (Border)win.FindName("BdUpdBanner");
         var txtUpdBannerVer = (TextBlock)win.FindName("TxtUpdBannerVer");
         var txtUpdBannerRemote = (TextBlock)win.FindName("TxtUpdBannerRemote");
@@ -5092,7 +5502,7 @@ public class CPHInline
         string[] placeholders = new string[]
         {
             "%name%", "%category%", "%type%", "%amount%", "%oldAmount%", "%newAmount%",
-            "%state%", "%seconds%", "%action%", "%user%", "%requiredRight%",
+            "%count%", "%state%", "%seconds%", "%action%", "%user%", "%requiredRight%",
             "%currentVersion%", "%latestVersion%", "%filePath%", "%url%"
         };
         foreach (string ph in placeholders)
@@ -5131,6 +5541,7 @@ public class CPHInline
                 .Replace("%amount%", "42")
                 .Replace("%oldAmount%", "41")
                 .Replace("%newAmount%", "42")
+                .Replace("%count%", "3")
                 .Replace("%state%", "eingeblendet")
                 .Replace("%seconds%", txtDeleteConfirmSec.Text)
                 .Replace("%action%", "xyz")
@@ -5241,7 +5652,23 @@ public class CPHInline
                         string remoteText = string.IsNullOrEmpty(rawRemote)
                             ? "unbekannt"
                             : (rawRemote.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? rawRemote : ("v" + rawRemote));
-                        txtUpdBannerRemote.Text = "Remote-Version: " + remoteText;
+                        string _uRemClean = (remoteText ?? "").Trim();
+                            if (_uRemClean.StartsWith("vdev-", StringComparison.OrdinalIgnoreCase)) _uRemClean = _uRemClean.Substring(1);
+                            bool _uIsDev = (rbChanDev != null && rbChanDev.IsChecked == true) || _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase);
+                            if (_uIsDev)
+                            {
+                                string _uRemSha = _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase) ? _uRemClean.Substring(4).Trim() : ((_uRemClean.LastIndexOf('(') >= 0 && _uRemClean.LastIndexOf(')') > _uRemClean.LastIndexOf('(') + 1) ? _uRemClean.Substring(_uRemClean.LastIndexOf('(') + 1, _uRemClean.LastIndexOf(')') - _uRemClean.LastIndexOf('(') - 1).Trim() : _uRemClean); if (_uRemSha.Length > 7) _uRemSha = _uRemSha.Substring(0, 7);
+                                string _uLocSha = "";
+                                try { _uLocSha = (CPH.GetGlobalVar<string>(VarInstalledDevSha, true) ?? "").Trim(); } catch { }
+                                string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
+                                txtUpdBannerVer.Text = "v" + ScriptVersion + " • Commit " + _uLocShort + " (DEV)";
+                                txtUpdBannerRemote.Text = "Remote-Version: v" + ScriptVersion + " • Commit " + _uRemSha + " (DEV)";
+                            }
+                            else
+                            {
+                                txtUpdBannerVer.Text = "v" + ScriptVersion + " (STABLE)";
+                                txtUpdBannerRemote.Text = "Remote-Version: " + (_uRemClean == "unbekannt" || _uRemClean.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? _uRemClean : ("v" + _uRemClean));
+                            }
                         if (res.UpdateAvailable)
                         {
                             styleUpdateBanner("outdated");
@@ -5272,10 +5699,78 @@ public class CPHInline
         };
         runAsyncUpdateCheck(working.UpdateChannel, false);
 
+        Action refreshTokenStatus = delegate
+        {
+            try
+            {
+                string tokenPath = Path.Combine(GetDataDirectory(), GitHubTokenFileName);
+                if (File.Exists(tokenPath))
+                {
+                    string raw = File.ReadAllText(tokenPath, Encoding.UTF8).Trim();
+                    if (raw.StartsWith(DpapiSecretPrefix, StringComparison.Ordinal))
+                    {
+                        txtTokenStatus.Text = "🔒 Gespeichert in data\\github_token.txt (Windows DPAPI verschlüsselt)";
+                        txtTokenStatus.Foreground = brush(74, 222, 128);
+                        return;
+                    }
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        txtTokenStatus.Text = "⚠️ Klartext in data\\github_token.txt gefunden (wird beim Prüfen migriert)";
+                        txtTokenStatus.Foreground = brush(252, 211, 77);
+                        return;
+                    }
+                }
+                string envTok = Environment.GetEnvironmentVariable(GitHubTokenEnvVar);
+                if (!string.IsNullOrWhiteSpace(envTok))
+                {
+                    txtTokenStatus.Text = "🌐 Aktiv über Umgebungsvariable " + GitHubTokenEnvVar;
+                    txtTokenStatus.Foreground = brush(134, 239, 172);
+                    return;
+                }
+                txtTokenStatus.Text = "Kein Token hinterlegt (nur für private Repos oder höhere API-Limits nötig)";
+                txtTokenStatus.Foreground = brush(154, 154, 176);
+            }
+            catch { }
+        };
+        try { GetOptionalGitHubToken(); } catch { }
+        refreshTokenStatus();
+
+        btnSaveToken.Click += delegate
+        {
+            string entered = StripControlChars(pwdGitHubToken.Password ?? "").Trim();
+            if (string.IsNullOrEmpty(entered))
+            {
+                MessageBox.Show(win, "Bitte einen gültigen GitHub-Token eingeben (oder 'Entfernen' klicken).", "GitHub-Token", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (SaveSecretFile(GitHubTokenFileName, entered))
+            {
+                pwdGitHubToken.Password = "";
+                refreshTokenStatus();
+                setStatus("🔒 GitHub-Token DPAPI-verschlüsselt gespeichert.", brush(74, 222, 128));
+            }
+            else
+            {
+                MessageBox.Show(win, "Token konnte nicht gespeichert werden. Details siehe Streamer.bot-Log.", "Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        };
+
+        btnClearToken.Click += delegate
+        {
+            if (SaveSecretFile(GitHubTokenFileName, ""))
+            {
+                pwdGitHubToken.Password = "";
+                refreshTokenStatus();
+                setStatus("🗑️ GitHub-Token entfernt.", brush(154, 154, 176));
+            }
+        };
+
         btnCheckNow.Click += delegate
         {
             runAsyncUpdateCheck(rbChanDev.IsChecked == true ? "dev" : "stable", true);
         };
+
+        Action saveGuiSettingsSilent = null;
 
         btnDlUpdate.Click += delegate
         {
@@ -5294,12 +5789,18 @@ public class CPHInline
                         btnDlUpdate.IsEnabled = true;
                         if (dl.Success)
                         {
+                            if (!dl.CopiedToClipboard && !string.IsNullOrEmpty(dl.FilePath) && File.Exists(dl.FilePath))
+                            {
+                                try { Clipboard.SetText(File.ReadAllText(dl.FilePath, Encoding.UTF8)); } catch { }
+                            }
+                            if (saveGuiSettingsSilent != null) saveGuiSettingsSilent();
                             styleUpdateBanner("ok");
-                            string clipNote = dl.CopiedToClipboard ? " & in Zwischenablage kopiert" : "";
-                            string msg = $"Update v{dl.DisplayVersion} gespeichert ({FormatChatSafePath(dl.FilePath, false)}){clipNote}!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.";
-                            txtUpdBannerStatus.Text = $"Heruntergeladen: v{dl.DisplayVersion}";
-                            setStatus($"Update v{dl.DisplayVersion} bereit.", brush(34, 197, 94));
+                            string version = "v" + dl.DisplayVersion;
+                            string msg = "Update " + version + " gespeichert (" + FormatChatSafePath(dl.FilePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.";
+                            txtUpdBannerStatus.Text = $"Heruntergeladen: {version}";
+                            setStatus($"Update {version} bereit.", brush(34, 197, 94));
                             MessageBox.Show(win, msg, "Update heruntergeladen", MessageBoxButton.OK, MessageBoxImage.Information);
+                            win.Close();
                         }
                         else
                         {
@@ -5346,12 +5847,18 @@ public class CPHInline
                         txtUpdBannerVer.Text = $"v{ScriptVersion} (STABLE)";
                         if (dl.Success)
                         {
+                            if (!dl.CopiedToClipboard && !string.IsNullOrEmpty(dl.FilePath) && File.Exists(dl.FilePath))
+                            {
+                                try { Clipboard.SetText(File.ReadAllText(dl.FilePath, Encoding.UTF8)); } catch { }
+                            }
+                            if (saveGuiSettingsSilent != null) saveGuiSettingsSilent();
                             styleUpdateBanner("ok");
-                            string clipNote = dl.CopiedToClipboard ? " & in Zwischenablage kopiert" : "";
-                            string msg = $"Stable-Rollback v{dl.DisplayVersion} gespeichert ({FormatChatSafePath(dl.FilePath, false)}){clipNote}!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.";
-                            txtUpdBannerStatus.Text = $"Stable-Rollback v{dl.DisplayVersion} bereit.";
-                            setStatus($"Stable-Rollback v{dl.DisplayVersion} gespeichert.", brush(34, 197, 94));
+                            string version = "v" + dl.DisplayVersion;
+                            string msg = "Rollback auf " + version + " gespeichert (" + FormatChatSafePath(dl.FilePath, false) + ") & in Zwischenablage kopiert!\n\nIn Streamer.bot: Import → Strg+V → Overwrite Existing → Import.\n\nAlle Einstellungen wurden gespeichert und dieses Fenster wird jetzt automatisch geschlossen, damit der Import in Streamer.bot nicht hängt.";
+                            txtUpdBannerStatus.Text = $"Stable-Rollback {version} bereit.";
+                            setStatus($"Stable-Rollback {version} gespeichert.", brush(34, 197, 94));
                             MessageBox.Show(win, msg, "Stable Rollback bereit", MessageBoxButton.OK, MessageBoxImage.Information);
+                            win.Close();
                         }
                         else
                         {
@@ -5729,6 +6236,34 @@ public class CPHInline
             working = CounterSettings.CreateDefaults();
             bindToUi(working);
             setStatus("Standardwerte geladen — zum Übernehmen auf 'Speichern' klicken.", brush(245, 158, 11));
+        };
+
+        saveGuiSettingsSilent = delegate
+        {
+            if (cmbDefaultAction.SelectedItem != null)
+                working.DefaultAction = NormalizeDefaultAction(cmbDefaultAction.SelectedItem.ToString());
+
+            if (int.TryParse(txtDeleteConfirmSec.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delSec))
+                working.DeleteConfirmSeconds = ClampInt(delSec, 5, 300);
+
+            working.AllowNegative = chkAllowNegative.IsChecked == true;
+            working.BroadcastWebSocketEvents = chkBroadcastWs.IsChecked == true;
+
+            working.PlusMinRights = NormalizeRight(cmbRightPlus.SelectedItem != null ? cmbRightPlus.SelectedItem.ToString() : "Moderator");
+            working.MinusMinRights = NormalizeRight(cmbRightMinus.SelectedItem != null ? cmbRightMinus.SelectedItem.ToString() : "Moderator");
+            working.SetMinRights = NormalizeRight(cmbRightSet.SelectedItem != null ? cmbRightSet.SelectedItem.ToString() : "Moderator");
+            working.CreateMinRights = NormalizeRight(cmbRightCreate.SelectedItem != null ? cmbRightCreate.SelectedItem.ToString() : "Moderator");
+            working.DeleteMinRights = NormalizeRight(cmbRightDelete.SelectedItem != null ? cmbRightDelete.SelectedItem.ToString() : "Moderator");
+            working.ShowMinRights = NormalizeRight(cmbRightShow.SelectedItem != null ? cmbRightShow.SelectedItem.ToString() : "Moderator");
+            working.HideMinRights = NormalizeRight(cmbRightHide.SelectedItem != null ? cmbRightHide.SelectedItem.ToString() : "Moderator");
+
+            working.Language = cmbLang.SelectedItem != null ? NormalizeLanguage(cmbLang.SelectedItem.ToString()) : "de";
+            working.UpdateChannel = rbChanDev.IsChecked == true ? "dev" : "stable";
+            working.CheckForUpdates = chkAutoUpd.IsChecked == true;
+            working.UpdateNotifyChat = chkNotifyChat.IsChecked == true;
+            working.DebugMode = chkDebug.IsChecked == true;
+
+            SaveSettings(working);
         };
 
         btnSave.Click += delegate

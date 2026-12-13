@@ -194,6 +194,11 @@ namespace System.Windows.Controls
         public void RaiseTextChanged() { TextChanged?.Invoke(this, EventArgs.Empty); }
     }
 
+    public class PasswordBox : UIElement
+    {
+        public string Password { get; set; } = "";
+    }
+
     public class CheckBox : UIElement
     {
         public bool? IsChecked { get; set; }
