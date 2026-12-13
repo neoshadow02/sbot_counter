@@ -318,6 +318,7 @@ public class CPHInline
                 string targetVarName = ResolveVarName(counterName, twitchCategory, out Dictionary<string, object> counter);
                 if (counter == null || string.IsNullOrEmpty(targetVarName))
                 {
+                    LogDebug($"Counter '{counterName}' not found (category='{twitchCategory}').");
                     SafeSendMessage(Msg("counterMsgNotFound", lang)
                         .Replace("%name%", counterName)
                         .Replace("%category%", twitchCategory));
@@ -329,6 +330,7 @@ public class CPHInline
                 {
                     SetOutputArguments(counter);
                     int currentVal = GetCounterAmount(counter);
+                    LogDebug($"Status '{counterName}' (var='{targetVarName}'): amount={currentVal}, type='{GetCounterField(counter, "Type", "Global")}'");
                     SafeSendMessage(Msg("counterMsgStatus", lang)
                         .Replace("%name%", GetCounterField(counter, "Name", counterName))
                         .Replace("%category%", GetCounterField(counter, "Category", "General"))
@@ -340,14 +342,18 @@ public class CPHInline
                 // 4. DELETE (Two-step confirmation with expiry)
                 if (string.Equals(firstArg, "delete", StringComparison.OrdinalIgnoreCase))
                 {
+                    LogDebug($"Delete requested for '{counterName}' (var='{targetVarName}').");
                     return HandleDelete(targetVarName, counterName, counter, lang, settings);
                 }
 
                 // 5. MATH OPERATORS (+, -, =)
                 if (firstArg == "+" || firstArg == "-" || firstArg == "=")
                 {
+                    LogDebug($"Math operator '{firstArg}' on '{counterName}' (var='{targetVarName}', compactOperand='{compactOperand}').");
                     return HandleMathOperator(targetVarName, counterName, counter, firstArg, parts, compactOperand, lang, settings);
                 }
+
+                LogDebug($"Unknown action '{firstArg}' for counter '{counterName}'.");
 
                 SafeSendMessage(Msg("counterMsgUnknownAction", lang)
                     .Replace("%name%", counterName)
