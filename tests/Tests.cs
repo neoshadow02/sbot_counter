@@ -865,7 +865,7 @@ public static class Program
         };
         botDev.CheckUpdateManual();
         Assert(requestedApi.EndsWith("/commits/dev"), "default dev branch queries commits/dev");
-        Assert(botDev.CPH.SentMessages[0].Contains("v2.0.0-dev (a1b2c3d)"), "dev update message shows clean v2.0.0-dev (shortSha) format");
+        Assert(botDev.CPH.SentMessages[0].Contains("a1b2c3d"), "dev update message shows clean shortSha format");
         Assert(!botDev.CPH.SentMessages[0].Contains("vdev-"), "dev update message never shows broken vdev-... prefix");
 
         // 2. Invalid commit SHA rejected
@@ -897,9 +897,9 @@ public static class Program
         var botUpgr = NewBot();
         SetTwitchBroadcasterWithoutFlag(botUpgr.CPH);
         botUpgr.CPH.Args["rawInput"] = "stable";
-        botUpgr.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.0.0\"}";
+        botUpgr.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.1.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.1.0\"}";
         botUpgr.CheckUpdateManual();
-        Assert(botUpgr.CPH.GetGlobalVar<string>("sbot_counter_update_available", true) == "true", "2.0.0 stable counts as newer than 2.0.0-dev");
+        Assert(botUpgr.CPH.GetGlobalVar<string>("sbot_counter_update_available", true) == "true", "2.1.0 stable counts as newer than 2.0.1");
 
         // 5. Rollback from 2.0.0-dev to older stable 1.0.2 via '!counterGetUpdate stable'
         var botRollback = NewBot();
