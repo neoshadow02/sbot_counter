@@ -212,7 +212,7 @@ public static class Program
             FakePluginRootDir = Path.Combine(Path.Combine(_suiteTempDir, "bot_" + _botSeq), "sbot_counter")
         };
         // Pre-seed last_update_check_iso so scheduled 24h update check doesn't fire unexpectedly during counter tests
-        bot.CPH.SetGlobalVar("SBOT_COUNTER_last_update_check_iso", bot.FakeNow.ToString("o"), true);
+        bot.CPH.SetGlobalVar("sbot_counter_last_update_check_iso", bot.FakeNow.ToString("o"), true);
         return bot;
     }
 
@@ -737,14 +737,14 @@ public static class Program
                 Assert(parsed["Visible"] != null && parsed["Name"] != null && parsed["Amount"] != null && parsed["Type"] != null && parsed["Category"] != null,
                     "COUNTER_* global '" + kv.Key + "' must be pure Counter JSON");
             }
-            else if (kv.Key.StartsWith("SBOT_COUNTER_", StringComparison.Ordinal))
+            else if (kv.Key.StartsWith("sbot_counter_", StringComparison.Ordinal))
             {
                 internalGlobalsCount++;
             }
         }
 
         Assert(counterGlobalsCount == 1, "exactly 1 COUNTER_* global (COUNTER_fail) exists");
-        Assert(internalGlobalsCount >= 5, "internal settings/i18n/updater globals live under SBOT_COUNTER_*");
+        Assert(internalGlobalsCount >= 5, "internal settings/i18n/updater globals live under sbot_counter_*");
         Assert(bot.CPH.GlobalPersisted.ContainsKey("COUNTER_fail") &&
                bot.CPH.GlobalPersisted["COUNTER_fail"].ToString().Contains("\"Visible\":false"),
             "COUNTER_fail persisted JSON reflects Visible=false after hide");
@@ -869,7 +869,7 @@ public static class Program
         string devDir = Path.Combine(Path.Combine(botDevDl.FakePluginRootDir, "updates"), "dev-a1b2c3d");
         Assert(rawDevUrl.EndsWith("/dev/update.sb"), "dev download fetches from /dev/update.sb");
         Assert(File.Exists(Path.Combine(devDir, "update.sb")), "dev update written to updates/dev-a1b2c3d/update.sb");
-        Assert(botDevDl.CPH.GetGlobalVar<string>("SBOT_COUNTER_installed_dev_sha", true) == "a1b2c3d", "installed_dev_sha saved after dev download");
+        Assert(botDevDl.CPH.GetGlobalVar<string>("sbot_counter_installed_dev_sha", true) == "a1b2c3d", "installed_dev_sha saved after dev download");
 
         // Subsequent !counterUpdate reports up-to-date when installed_dev_sha matches
         botDevDl.CPH.SentMessages.Clear();
@@ -883,7 +883,7 @@ public static class Program
         botUpgr.CPH.Args["rawInput"] = "stable";
         botUpgr.FakeFetchRelease = (u, t) => "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/neoshadow02/sbot_counter/releases/tag/v2.0.0\"}";
         botUpgr.CheckUpdateManual();
-        Assert(botUpgr.CPH.GetGlobalVar<string>("SBOT_COUNTER_update_available", true) == "true", "2.0.0 stable counts as newer than 2.0.0-dev");
+        Assert(botUpgr.CPH.GetGlobalVar<string>("sbot_counter_update_available", true) == "true", "2.0.0 stable counts as newer than 2.0.0-dev");
 
         // 5. Rollback from 2.0.0-dev to older stable 1.0.2 via '!counterGetUpdate stable'
         var botRollback = NewBot();
@@ -905,15 +905,15 @@ public static class Program
         bot.CPH.Args["rawInput"] = "create global";
         bot.Execute();
 
-        string regRaw = bot.CPH.GetGlobalVar<string>("SBOT_COUNTER_known_counters", true);
-        Assert(!string.IsNullOrEmpty(regRaw) && regRaw.Contains("COUNTER_kills"), "SBOT_COUNTER_known_counters registers COUNTER_kills");
+        string regRaw = bot.CPH.GetGlobalVar<string>("sbot_counter_known_counters", true);
+        Assert(!string.IsNullOrEmpty(regRaw) && regRaw.Contains("COUNTER_kills"), "sbot_counter_known_counters registers COUNTER_kills");
 
         bot.CPH.Args["rawInput"] = "delete";
         bot.Execute();
         bot.CPH.Args["rawInput"] = "delete";
         bot.Execute();
-        string regAfterDel = bot.CPH.GetGlobalVar<string>("SBOT_COUNTER_known_counters", true);
-        Assert(!regAfterDel.Contains("COUNTER_kills"), "SBOT_COUNTER_known_counters removes deleted counter");
+        string regAfterDel = bot.CPH.GetGlobalVar<string>("sbot_counter_known_counters", true);
+        Assert(!regAfterDel.Contains("COUNTER_kills"), "sbot_counter_known_counters removes deleted counter");
 
         // 2. Ensure no 'using System.Windows.Shapes;' (CS0104 guard)
         Assert(!mainCsText.Contains("using System.Windows.Shapes;"), "main.cs never imports System.Windows.Shapes");

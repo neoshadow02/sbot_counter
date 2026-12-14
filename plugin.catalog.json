@@ -28,10 +28,10 @@
   },
   "openGuiAction": "[Counter] - Settings GUI - Open GUI",
   "vars": {
-    "scriptVersion": "SBOT_COUNTER_script_version",
-    "updateChannel": "SBOT_COUNTER_counterUpdateChannel",
-    "installedDevSha": "SBOT_COUNTER_installed_dev_sha",
-    "language": "SBOT_COUNTER_counterLanguage"
+    "scriptVersion": "sbot_counter_script_version",
+    "updateChannel": "sbot_counter_counterUpdateChannel",
+    "installedDevSha": "sbot_counter_installed_dev_sha",
+    "language": "sbot_counter_counterLanguage"
   },
   "hasOverlay": false,
   "tags": [

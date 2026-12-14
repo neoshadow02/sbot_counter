@@ -40,7 +40,7 @@ using Newtonsoft.Json.Linq;
 public class CPHInline
 {
     private const string ScriptVersion = "2.0.0";
-    private const string DefaultUpdateChannel = "stable";
+    private const string DefaultUpdateChannel = "dev";
     private const string LogTag = "[Counter]";
     private const string GitHubRepoOwner = "neoshadow02";
     private const string GitHubRepoName = "sbot_counter";
@@ -72,8 +72,8 @@ public class CPHInline
     private const int MaxSettingsBackups = 10;
     private const int UpdateCheckIntervalHours = 24;
     private const int ManualUpdateCooldownSeconds = 15;
-    private const int UpdateCheckTimeoutMs = 3000;
-    private const int UpdateDownloadTimeoutMs = 10000;
+    private const int UpdateCheckTimeoutMs = 8000;
+    private const int UpdateDownloadTimeoutMs = 15000;
     private const int DefaultDeleteConfirmSeconds = 60;
     private const int MaxChatMessageLength = 490;
     private const int MaxCounterNameLength = 48;
@@ -87,7 +87,9 @@ public class CPHInline
     private const string CounterDataPrefix = "COUNTER_";
 
     // Reserved for internal settings, i18n, registry, and updater globals (never collides with COUNTER_* overlay JSONs)
-    private const string GlobalPrefix = "SBOT_COUNTER_";
+    private const string GlobalPrefix = "sbot_counter_";
+    private const string LegacyGlobalPrefix = "SBOT_COUNTER_";
+    private const string VarPendingDeletePrefix = GlobalPrefix + "pending_delete_";
     private const string VarLanguage = GlobalPrefix + "counterLanguage";
     private const string VarCheckForUpdates = GlobalPrefix + "counterCheckForUpdates";
     private const string VarUpdateNotifyChat = GlobalPrefix + "counterUpdateNotifyChat";
@@ -551,7 +553,7 @@ public class CPHInline
             return false;
 
         int confirmWindowSec = GetConfigInt("counterDeleteConfirmSeconds", VarDeleteConfirmSeconds, settings.DeleteConfirmSeconds, 5, 300);
-        string pendingKey = "PENDING_DELETE_" + targetVarName;
+        string pendingKey = VarPendingDeletePrefix + targetVarName;
         string pendingIso = GetGlobalStringRawNonPersisted(pendingKey);
         DateTime nowUtc = GetUtcNow();
 
@@ -1061,7 +1063,7 @@ public class CPHInline
                 if (htmlUrl == GitHubReleasesFallbackUrl)
                     htmlUrl = GitHubDevBranchUrl;
 
-                string installedSha = GetGlobalStringRaw(VarInstalledDevSha).Trim().ToLowerInvariant();
+                string installedSha = GetGlobalStringRaw(VarInstalledDevSha).Trim().ToLowerInvariant(); installedSha = ResolveInstalledDevShaWithFolderFallback(installedSha);
                 bool isCurrentlyDev = ScriptVersion.IndexOf("-dev", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool updateAvailable = !isCurrentlyDev ||
                                        string.IsNullOrEmpty(installedSha) ||
@@ -1841,19 +1843,37 @@ public class CPHInline
         }
     }
 
+    private string GetLegacyOrCurrentGlobal(string unifiedKey)
+    {
+        string v = GetGlobalStringRaw(unifiedKey);
+        if (!string.IsNullOrEmpty(v)) return v;
+        if (unifiedKey != null && unifiedKey.StartsWith(GlobalPrefix, StringComparison.Ordinal))
+            return GetGlobalStringRaw(LegacyGlobalPrefix + unifiedKey.Substring(GlobalPrefix.Length));
+        return "";
+    }
+
+    private string GetLegacyOrCurrentGlobalPreserveSpaces(string unifiedKey)
+    {
+        string v = GetGlobalStringPreserveSpaces(unifiedKey);
+        if (!string.IsNullOrEmpty(v)) return v;
+        if (unifiedKey != null && unifiedKey.StartsWith(GlobalPrefix, StringComparison.Ordinal))
+            return GetGlobalStringPreserveSpaces(LegacyGlobalPrefix + unifiedKey.Substring(GlobalPrefix.Length));
+        return "";
+    }
+
     protected bool HasLegacySettings()
     {
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarLanguage))) return true;
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarAllowNegative))) return true;
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarDeleteConfirmSeconds))) return true;
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarCheckForUpdates))) return true;
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarUpdateNotifyChat))) return true;
-        if (!string.IsNullOrEmpty(GetGlobalStringRaw(VarUpdateChannel))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarLanguage))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarAllowNegative))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarDeleteConfirmSeconds))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarCheckForUpdates))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarUpdateNotifyChat))) return true;
+        if (!string.IsNullOrEmpty(GetLegacyOrCurrentGlobal(VarUpdateChannel))) return true;
 
         for (int i = 0; i < CustomMessageKeys.Length; i++)
         {
             string key = CustomMessageKeys[i];
-            string val = GetGlobalStringPreserveSpaces(GlobalPrefix + key);
+            string val = GetLegacyOrCurrentGlobalPreserveSpaces(GlobalPrefix + key);
             if (!string.IsNullOrEmpty(val) &&
                 !string.Equals(val, GetMessagesDe(key), StringComparison.Ordinal) &&
                 !string.Equals(val, GetMessagesEn(key), StringComparison.Ordinal))
@@ -1868,23 +1888,23 @@ public class CPHInline
     {
         if (target == null) return;
 
-        string legacyLang = GetGlobalStringRaw(VarLanguage);
+        string legacyLang = GetLegacyOrCurrentGlobal(VarLanguage);
         if (!string.IsNullOrEmpty(legacyLang)) target.Language = NormalizeLanguage(legacyLang);
 
-        string legacyAllowNeg = GetGlobalStringRaw(VarAllowNegative);
+        string legacyAllowNeg = GetLegacyOrCurrentGlobal(VarAllowNegative);
         if (!string.IsNullOrEmpty(legacyAllowNeg)) target.AllowNegative = ParseBoolLoose(legacyAllowNeg, true);
 
-        string legacyDelSec = GetGlobalStringRaw(VarDeleteConfirmSeconds);
+        string legacyDelSec = GetLegacyOrCurrentGlobal(VarDeleteConfirmSeconds);
         if (!string.IsNullOrEmpty(legacyDelSec) && int.TryParse(legacyDelSec, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delSec))
             target.DeleteConfirmSeconds = ClampInt(delSec, 5, 300);
 
-        string legacyCheck = GetGlobalStringRaw(VarCheckForUpdates);
+        string legacyCheck = GetLegacyOrCurrentGlobal(VarCheckForUpdates);
         if (!string.IsNullOrEmpty(legacyCheck)) target.CheckForUpdates = ParseBoolLoose(legacyCheck, true);
 
-        string legacyNotify = GetGlobalStringRaw(VarUpdateNotifyChat);
+        string legacyNotify = GetLegacyOrCurrentGlobal(VarUpdateNotifyChat);
         if (!string.IsNullOrEmpty(legacyNotify)) target.UpdateNotifyChat = ParseBoolLoose(legacyNotify, true);
 
-        string legacyChan = GetGlobalStringRaw(VarUpdateChannel);
+        string legacyChan = GetLegacyOrCurrentGlobal(VarUpdateChannel);
         if (!string.IsNullOrEmpty(legacyChan)) target.UpdateChannel = NormalizeUpdateChannel(legacyChan);
 
         if (target.CustomMessages == null)
@@ -1893,7 +1913,7 @@ public class CPHInline
         for (int i = 0; i < CustomMessageKeys.Length; i++)
         {
             string key = CustomMessageKeys[i];
-            string val = GetGlobalStringPreserveSpaces(GlobalPrefix + key);
+            string val = GetLegacyOrCurrentGlobalPreserveSpaces(GlobalPrefix + key);
             if (!string.IsNullOrEmpty(val) &&
                 !string.Equals(val, GetMessagesDe(key), StringComparison.Ordinal) &&
                 !string.Equals(val, GetMessagesEn(key), StringComparison.Ordinal))
@@ -1968,7 +1988,7 @@ public class CPHInline
             CachedSettingsWriteUtc = File.GetLastWriteTimeUtc(settingsPath);
             CachedSettingsPath = settingsPath;
 
-            // Synchronize relevant SBOT_COUNTER_* GlobalVars (no Msg* GlobalVars written)
+            // Synchronize relevant sbot_counter_* GlobalVars (no Msg* GlobalVars written)
             SetVar(VarLanguage, normalized.Language);
             SetVar(VarAllowNegative, normalized.AllowNegative ? "true" : "false");
             SetVar(VarDeleteConfirmSeconds, normalized.DeleteConfirmSeconds.ToString(CultureInfo.InvariantCulture));
@@ -4274,7 +4294,7 @@ public class CPHInline
                     <TextBlock Text=""➕ Freie Global-Variable setzen"" FontWeight=""Bold"" FontSize=""11.5"" Foreground=""#C4C4DC"" Margin=""0,0,0,6""/>
                     <Grid Margin=""0,0,0,6"">
                       <Grid.ColumnDefinitions><ColumnDefinition Width=""*""/><ColumnDefinition Width=""6""/><ColumnDefinition Width=""82""/></Grid.ColumnDefinitions>
-                      <TextBox x:Name=""TxtCustomVarKey"" Grid.Column=""0"" Style=""{StaticResource DarkTextBox}"" FontFamily=""Consolas"" ToolTip=""Variablenname (z. B. SBOT_COUNTER_Custom)""/>
+                      <TextBox x:Name=""TxtCustomVarKey"" Grid.Column=""0"" Style=""{StaticResource DarkTextBox}"" FontFamily=""Consolas"" ToolTip=""Variablenname (z. B. sbot_counter_custom)""/>
                       <ComboBox x:Name=""CmbCustomVarType"" Grid.Column=""2"" Style=""{StaticResource DarkComboBox}""/>
                     </Grid>
                     <Grid>
@@ -5165,7 +5185,7 @@ public class CPHInline
                 activeCount++;
                 if (GetCounterBool(data, "Visible", true)) visibleCount++;
                 totalAmount += GetCounterAmount(data);
-                if (!string.IsNullOrEmpty(GetGlobalStringRawNonPersisted("PENDING_DELETE_" + varName)))
+                if (!string.IsNullOrEmpty(GetGlobalStringRawNonPersisted(VarPendingDeletePrefix + varName)))
                     pendingDeletes++;
             }
 
@@ -5411,7 +5431,7 @@ public class CPHInline
             {
                 Dictionary<string, object> data = GetCounter(varName);
                 CPH.UnsetGlobalVar(varName, true);
-                CPH.UnsetGlobalVar("PENDING_DELETE_" + varName, false);
+                CPH.UnsetGlobalVar(VarPendingDeletePrefix + varName, false);
                 UnregisterKnownCounter(varName);
                 if (data != null) BroadcastCounterEvent("delete", data);
                 refreshCounterList(null);
@@ -5660,7 +5680,7 @@ public class CPHInline
                                 string _uRemSha = _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase) ? _uRemClean.Substring(4).Trim() : ((_uRemClean.LastIndexOf('(') >= 0 && _uRemClean.LastIndexOf(')') > _uRemClean.LastIndexOf('(') + 1) ? _uRemClean.Substring(_uRemClean.LastIndexOf('(') + 1, _uRemClean.LastIndexOf(')') - _uRemClean.LastIndexOf('(') - 1).Trim() : _uRemClean); if (_uRemSha.Length > 7) _uRemSha = _uRemSha.Substring(0, 7);
                                 string _uLocSha = "";
                                 try { _uLocSha = (CPH.GetGlobalVar<string>(VarInstalledDevSha, true) ?? "").Trim(); } catch { }
-                                string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
+                                _uLocSha = ResolveInstalledDevShaWithFolderFallback(_uLocSha); string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
                                 txtUpdBannerVer.Text = "v" + ScriptVersion + " • Commit " + _uLocShort + " (DEV)";
                                 txtUpdBannerRemote.Text = "Remote-Version: v" + ScriptVersion + " • Commit " + _uRemSha + " (DEV)";
                             }
@@ -5933,7 +5953,7 @@ public class CPHInline
             int cleared = 0;
             for (int i = 0; i < known.Count; i++)
             {
-                string pk = "PENDING_DELETE_" + known[i];
+                string pk = VarPendingDeletePrefix + known[i];
                 if (!string.IsNullOrEmpty(GetGlobalStringRawNonPersisted(pk)))
                 {
                     CPH.UnsetGlobalVar(pk, false);
@@ -6306,5 +6326,33 @@ public class CPHInline
         };
 
         return win;
+    }
+
+    private string ResolveInstalledDevShaWithFolderFallback(string rawSha)
+    {
+        string s = (rawSha ?? "").Trim().ToLowerInvariant();
+        if (s.StartsWith("dev-", StringComparison.Ordinal)) s = s.Substring(4).Trim();
+        if (string.IsNullOrEmpty(s))
+        {
+            try
+            {
+                string updDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", GitHubRepoName, "updates");
+                if (Directory.Exists(updDir))
+                {
+                    string latestDir = null;
+                    DateTime latestWt = DateTime.MinValue;
+                    string[] dirs = Directory.GetDirectories(updDir, "dev-*");
+                    for (int di = 0; di < dirs.Length; di++)
+                    {
+                        DateTime wt = Directory.GetLastWriteTimeUtc(dirs[di]);
+                        if (wt > latestWt) { latestWt = wt; latestDir = Path.GetFileName(dirs[di]); }
+                    }
+                    if (!string.IsNullOrEmpty(latestDir) && latestDir.Length > 4)
+                        s = latestDir.Substring(4).Trim().ToLowerInvariant();
+                }
+            }
+            catch { }
+        }
+        return s.Length > 7 ? s.Substring(0, 7) : s;
     }
 }
