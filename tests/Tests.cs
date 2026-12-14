@@ -150,9 +150,25 @@ public class TestableCounter : CPHInline
         return FakeFetchChangelog != null ? FakeFetchChangelog(apiUrl, timeoutMs) : null;
     }
 
+    private string _lastMockPayload;
+
     protected override string DownloadImportString(string rawUrl, int timeoutMs)
     {
-        return FakeDownloadImport != null ? FakeDownloadImport(rawUrl, timeoutMs) : null;
+        if (rawUrl != null && rawUrl.EndsWith("/SHA256SUMS", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrEmpty(_lastMockPayload))
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    string h = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(_lastMockPayload))).Replace("-", "").ToLowerInvariant();
+                    return h + "  import.sb\n" + h + "  update.sb\n";
+                }
+            }
+            return null;
+        }
+        string res = FakeDownloadImport != null ? FakeDownloadImport(rawUrl, timeoutMs) : null;
+        if (!string.IsNullOrEmpty(res)) _lastMockPayload = res;
+        return res;
     }
 
     protected override string GetPluginRootDirectory()
