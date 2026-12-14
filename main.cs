@@ -1064,10 +1064,8 @@ public class CPHInline
                     htmlUrl = GitHubDevBranchUrl;
 
                 string installedSha = GetGlobalStringRaw(VarInstalledDevSha).Trim().ToLowerInvariant(); installedSha = ResolveInstalledDevShaWithFolderFallback(installedSha);
-                bool isCurrentlyDev = ScriptVersion.IndexOf("-dev", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool updateAvailable = !isCurrentlyDev ||
-                                       string.IsNullOrEmpty(installedSha) ||
-                                       !string.Equals(installedSha, shortSha, StringComparison.OrdinalIgnoreCase);
+                bool updateAvailable = string.IsNullOrEmpty(installedSha) ||
+                                       !installedSha.StartsWith(shortSha, StringComparison.OrdinalIgnoreCase);
 
                 res.Success = true;
                 res.UpdateAvailable = updateAvailable;
