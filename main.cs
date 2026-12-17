@@ -2148,7 +2148,7 @@ public class CPHInline
             results.Add(new KeyValuePair<string, Dictionary<string, object>>(varName, data));
         }
 
-        results.Sort(delegate(KeyValuePair<string, Dictionary<string, object>> a, KeyValuePair<string, Dictionary<string, object>> b)
+        results.Sort(delegate (KeyValuePair<string, Dictionary<string, object>> a, KeyValuePair<string, Dictionary<string, object>> b)
         {
             bool aGlobal = string.Equals(GetCounterField(a.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
             bool bGlobal = string.Equals(GetCounterField(b.Value, "Type", ""), "Global", StringComparison.OrdinalIgnoreCase);
@@ -4089,8 +4089,8 @@ public class CPHInline
         </StackPanel>
         <StackPanel Grid.Column=""1"" Orientation=""Horizontal"">
           <Button x:Name=""BtnDefaults"" Content=""↺ Standardwerte"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
-          <Button x:Name=""BtnCancel"" Content=""Abbrechen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
           <Button x:Name=""BtnSave"" Content=""💾 Speichern"" Style=""{StaticResource PrimaryButton}""/>
+          <Button x:Name=""BtnCancel"" Content=""Schließen"" Style=""{StaticResource DarkButton}"" Margin=""0,0,8,0""/>
         </StackPanel>
       </Grid>
     </Border>
@@ -4640,7 +4640,7 @@ public class CPHInline
             TryEnableDarkTitleBar(new WindowInteropHelper(win).Handle);
         };
 
-        Func<byte, byte, byte, SolidColorBrush> brush = delegate(byte r, byte g, byte b)
+        Func<byte, byte, byte, SolidColorBrush> brush = delegate (byte r, byte g, byte b)
         {
             return new SolidColorBrush(Color.FromRgb(r, g, b));
         };
@@ -4678,14 +4678,14 @@ public class CPHInline
         bool isWindowClosed = false;
         Action onChangelogTabSelected = null;
 
-        Action<string, SolidColorBrush> setStatus = delegate(string msg, SolidColorBrush dotColor)
+        Action<string, SolidColorBrush> setStatus = delegate (string msg, SolidColorBrush dotColor)
         {
             txtStatus.Text = msg;
             if (ellStatusDot != null && dotColor != null)
                 ellStatusDot.Fill = dotColor;
         };
 
-        Action<int> selectTab = delegate(int idx)
+        Action<int> selectTab = delegate (int idx)
         {
             for (int i = 0; i < tabPanels.Length; i++)
             {
@@ -4755,7 +4755,7 @@ public class CPHInline
         bool pluginVarBoolDraft = false;
         bool suppressPluginVarCatChange = false;
 
-        Func<byte, byte, byte, SolidColorBrush> tab1Brush = delegate(byte r, byte g, byte b)
+        Func<byte, byte, byte, SolidColorBrush> tab1Brush = delegate (byte r, byte g, byte b)
         {
             return new SolidColorBrush(Color.FromRgb(r, g, b));
         };
@@ -4786,7 +4786,7 @@ public class CPHInline
         };
         rebuildPluginVarCategories();
 
-        Action<bool> updatePluginVarBoolDraftUi = delegate(bool val)
+        Action<bool> updatePluginVarBoolDraftUi = delegate (bool val)
         {
             pluginVarBoolDraft = val;
             btnVarBoolTrue.Opacity = val ? 1.0 : 0.45;
@@ -4811,7 +4811,7 @@ public class CPHInline
             else txtVarStrVal.Text = curVal;
         };
 
-        Action<bool> refreshPluginVarsList = delegate(bool reloadDescriptors)
+        Action<bool> refreshPluginVarsList = delegate (bool reloadDescriptors)
         {
             if (reloadDescriptors)
             {
@@ -4846,7 +4846,7 @@ public class CPHInline
             loadSelectedPluginVarIntoEditor();
         };
 
-        Action<int> selectTab1Sub = delegate(int idx)
+        Action<int> selectTab1Sub = delegate (int idx)
         {
             for (int i = 0; i < tab1SubPanels.Length; i++)
             {
@@ -4867,7 +4867,7 @@ public class CPHInline
         btnVarReload.Click += delegate { refreshPluginVarsList(true); setStatus("🔄 Alle Live-Variablen frisch aus Streamer.bot geladen.", brush(34, 197, 94)); };
         listPluginVars.SelectionChanged += delegate { loadSelectedPluginVarIntoEditor(); };
 
-        Action<long> stepPluginVarNum = delegate(long delta)
+        Action<long> stepPluginVarNum = delegate (long delta)
         {
             long cur;
             long.TryParse((txtVarIntVal.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out cur);
@@ -4941,7 +4941,7 @@ public class CPHInline
             }
         };
 
-        Action<string> applyChanBadge = delegate(string ch)
+        Action<string> applyChanBadge = delegate (string ch)
         {
             bool isDev = string.Equals(ch, "dev", StringComparison.OrdinalIgnoreCase);
             txtVerBadge.Text = "v" + ScriptVersion;
@@ -5061,7 +5061,7 @@ public class CPHInline
         var txtChangelogMeta = (TextBlock)win.FindName("TxtChangelogMeta");
         var pnlChangelogList = (StackPanel)win.FindName("PnlChangelogList");
 
-        Action<Border, bool> styleRadioCard = delegate(Border bd, bool selected)
+        Action<Border, bool> styleRadioCard = delegate (Border bd, bool selected)
         {
             if (bd == null) return;
             bd.BorderBrush = selected ? brush(145, 70, 255) : brush(56, 56, 74);
@@ -5075,7 +5075,7 @@ public class CPHInline
             styleRadioCard(bdChanDev, isDev);
         };
 
-        Action<string> styleUpdateBanner = delegate(string state)
+        Action<string> styleUpdateBanner = delegate (string state)
         {
             if (state == "ok")
             {
@@ -5105,7 +5105,7 @@ public class CPHInline
 
         // Tab 2 counter list state
         var displayedCounterVarNames = new List<string>();
-        Action<string> refreshCounterList = delegate(string selectVarName)
+        Action<string> refreshCounterList = delegate (string selectVarName)
         {
             lock (StateLock)
             {
@@ -5232,7 +5232,7 @@ public class CPHInline
         bool suppressSliderSync = false;
         bool suppressMsgEdit = false;
 
-        Action<CounterSettings> bindToUi = delegate(CounterSettings s)
+        Action<CounterSettings> bindToUi = delegate (CounterSettings s)
         {
             string normDef = NormalizeDefaultAction(s.DefaultAction);
             if (!cmbDefaultAction.Items.Contains(normDef))
@@ -5357,7 +5357,7 @@ public class CPHInline
             setStatus($"Counter '{varName}' gefunden und registriert.", brush(34, 197, 94));
         };
 
-        Action<int, bool> adjustSelectedCounter = delegate(int delta, bool setExact)
+        Action<int, bool> adjustSelectedCounter = delegate (int delta, bool setExact)
         {
             string varName = getSelectedCounterVarName();
             if (string.IsNullOrEmpty(varName))
@@ -5630,7 +5630,7 @@ public class CPHInline
 
         // --- Tab 4 Events (Update & Channel - Async HTTP via ThreadPool) ---
         int updateCheckSeq = 0;
-        Action<string, bool> runAsyncUpdateCheck = delegate(string selChan, bool showFooterStatus)
+        Action<string, bool> runAsyncUpdateCheck = delegate (string selChan, bool showFooterStatus)
         {
             string ch = string.Equals(selChan, "dev", StringComparison.OrdinalIgnoreCase) ? "dev" : "stable";
             int mySeq = ++updateCheckSeq;
@@ -5671,22 +5671,22 @@ public class CPHInline
                             ? "unbekannt"
                             : (rawRemote.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? rawRemote : ("v" + rawRemote));
                         string _uRemClean = (remoteText ?? "").Trim();
-                            if (_uRemClean.StartsWith("vdev-", StringComparison.OrdinalIgnoreCase)) _uRemClean = _uRemClean.Substring(1);
-                            bool _uIsDev = (rbChanDev != null && rbChanDev.IsChecked == true) || _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase);
-                            if (_uIsDev)
-                            {
-                                string _uRemSha = _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase) ? _uRemClean.Substring(4).Trim() : ((_uRemClean.LastIndexOf('(') >= 0 && _uRemClean.LastIndexOf(')') > _uRemClean.LastIndexOf('(') + 1) ? _uRemClean.Substring(_uRemClean.LastIndexOf('(') + 1, _uRemClean.LastIndexOf(')') - _uRemClean.LastIndexOf('(') - 1).Trim() : _uRemClean); if (_uRemSha.Length > 7) _uRemSha = _uRemSha.Substring(0, 7);
-                                string _uLocSha = "";
-                                try { _uLocSha = (CPH.GetGlobalVar<string>(VarInstalledDevSha, true) ?? "").Trim(); } catch { }
-                                _uLocSha = ResolveInstalledDevShaWithFolderFallback(_uLocSha); string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
-                                txtUpdBannerVer.Text = "v" + ScriptVersion + " • Commit " + _uLocShort + " (DEV)";
-                                txtUpdBannerRemote.Text = "Remote-Version: v" + ScriptVersion + " • Commit " + _uRemSha + " (DEV)";
-                            }
-                            else
-                            {
-                                txtUpdBannerVer.Text = "v" + ScriptVersion + " (STABLE)";
-                                txtUpdBannerRemote.Text = "Remote-Version: " + (_uRemClean == "unbekannt" || _uRemClean.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? _uRemClean : ("v" + _uRemClean));
-                            }
+                        if (_uRemClean.StartsWith("vdev-", StringComparison.OrdinalIgnoreCase)) _uRemClean = _uRemClean.Substring(1);
+                        bool _uIsDev = (rbChanDev != null && rbChanDev.IsChecked == true) || _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase);
+                        if (_uIsDev)
+                        {
+                            string _uRemSha = _uRemClean.StartsWith("dev-", StringComparison.OrdinalIgnoreCase) ? _uRemClean.Substring(4).Trim() : ((_uRemClean.LastIndexOf('(') >= 0 && _uRemClean.LastIndexOf(')') > _uRemClean.LastIndexOf('(') + 1) ? _uRemClean.Substring(_uRemClean.LastIndexOf('(') + 1, _uRemClean.LastIndexOf(')') - _uRemClean.LastIndexOf('(') - 1).Trim() : _uRemClean); if (_uRemSha.Length > 7) _uRemSha = _uRemSha.Substring(0, 7);
+                            string _uLocSha = "";
+                            try { _uLocSha = (CPH.GetGlobalVar<string>(VarInstalledDevSha, true) ?? "").Trim(); } catch { }
+                            _uLocSha = ResolveInstalledDevShaWithFolderFallback(_uLocSha); string _uLocShort = _uLocSha.Length >= 7 ? _uLocSha.Substring(0, 7).ToLowerInvariant() : (_uLocSha.Length > 0 ? _uLocSha.ToLowerInvariant() : "unbekannt");
+                            txtUpdBannerVer.Text = "v" + ScriptVersion + " • Commit " + _uLocShort + " (DEV)";
+                            txtUpdBannerRemote.Text = "Remote-Version: v" + ScriptVersion + " • Commit " + _uRemSha + " (DEV)";
+                        }
+                        else
+                        {
+                            txtUpdBannerVer.Text = "v" + ScriptVersion + " (STABLE)";
+                            txtUpdBannerRemote.Text = "Remote-Version: " + (_uRemClean == "unbekannt" || _uRemClean.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? _uRemClean : ("v" + _uRemClean));
+                        }
                         if (res.UpdateAvailable)
                         {
                             styleUpdateBanner("outdated");
@@ -5991,7 +5991,7 @@ public class CPHInline
         string currentLogMode = string.Equals(working.UpdateChannel, "stable", StringComparison.OrdinalIgnoreCase) ? "stable" : "dev";
         bool changelogLoading = false;
 
-        Action<string> styleLogModeButtons = delegate(string mode)
+        Action<string> styleLogModeButtons = delegate (string mode)
         {
             bool isDevMode = string.Equals(mode, "dev", StringComparison.OrdinalIgnoreCase);
             btnLogDev.Background = isDevMode ? brush(46, 34, 72) : brush(42, 42, 56);
@@ -6003,7 +6003,7 @@ public class CPHInline
             btnLogStable.Foreground = !isDevMode ? brush(74, 222, 128) : brush(236, 236, 245);
         };
 
-        Action<string, List<ChangelogEntry>, string> renderChangelogEntries = delegate(string mode, List<ChangelogEntry> entries, string err)
+        Action<string, List<ChangelogEntry>, string> renderChangelogEntries = delegate (string mode, List<ChangelogEntry> entries, string err)
         {
             pnlChangelogList.Children.Clear();
             bool isDevMode = string.Equals(mode, "dev", StringComparison.OrdinalIgnoreCase);
@@ -6182,7 +6182,7 @@ public class CPHInline
             }
         };
 
-        Action<string, bool> loadChangelog = delegate(string mode, bool forceReload)
+        Action<string, bool> loadChangelog = delegate (string mode, bool forceReload)
         {
             currentLogMode = string.Equals(mode, "stable", StringComparison.OrdinalIgnoreCase) ? "stable" : "dev";
             styleLogModeButtons(currentLogMode);
