@@ -22,3 +22,8 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Standard sbot_* ignores
+*_auth.txt
+*_api_key.txt
+.vs/
