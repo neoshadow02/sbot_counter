@@ -14,6 +14,7 @@ C# sync, PII/secret scan, and README.md inline import block sync.
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import pathlib
 import re
@@ -25,6 +26,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAIN_CS_PATH = ROOT / "main.cs"
 IMPORT_SB_PATH = ROOT / "import.sb"
 UPDATE_SB_PATH = ROOT / "update.sb"
+SHA256SUMS_PATH = ROOT / "SHA256SUMS"
 README_PATH = ROOT / "README.md"
 
 NAMESPACE_UUID = uuid.UUID("7f3b9a6c-4e1a-4c9d-9a21-5b07c00a7e01")
@@ -542,15 +544,19 @@ def main():
     import_sb = encode_sb(import_obj)
     update_sb = encode_sb(update_obj)
 
-    IMPORT_SB_PATH.write_text(import_sb + "\n", encoding="ascii")
-    UPDATE_SB_PATH.write_text(update_sb + "\n", encoding="ascii")
+    IMPORT_SB_PATH.write_text(import_sb + "\n", encoding="ascii", newline="\n")
+    UPDATE_SB_PATH.write_text(update_sb + "\n", encoding="ascii", newline="\n")
+
+    import_sha = hashlib.sha256(IMPORT_SB_PATH.read_bytes()).hexdigest()
+    update_sha = hashlib.sha256(UPDATE_SB_PATH.read_bytes()).hexdigest()
+    SHA256SUMS_PATH.write_text(f"{import_sha}  import.sb\n{update_sha}  update.sb\n", encoding="ascii", newline="\n")
 
     verify_package("import.sb", import_sb, main_cs_bytes, version, is_update_only=False)
     verify_package("update.sb", update_sb, main_cs_bytes, version, is_update_only=True)
 
     sync_readme(import_sb)
 
-    print(f"OK: Built & verified import.sb ({len(import_sb)} chars) and update.sb ({len(update_sb)} chars) for v{version}.")
+    print(f"OK: Built & verified import.sb ({len(import_sb)} chars), update.sb ({len(update_sb)} chars), and SHA256SUMS for v{version}.")
 
 
 if __name__ == "__main__":
