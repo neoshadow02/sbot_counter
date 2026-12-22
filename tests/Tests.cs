@@ -187,6 +187,12 @@ public class TestableCounter : CPHInline
         return FakeClipboardSuccess;
     }
 
+    public string MockOsCulture = "de-DE";
+    protected override string GetOsCultureName() { return MockOsCulture; }
+    public string TestDetectSystemLanguage() { return DetectSystemLanguage(); }
+    public string TestResolveGuiLanguage(string lang) { return ResolveGuiLanguage(lang); }
+    public string TestUiText(string key, string lang) { return UiText(key, lang); }
+
     public string CallGetDataDirectory() { return GetDataDirectory(); }
     public string CallGetOptionalGitHubToken() { return GetOptionalGitHubToken(); }
     public string CallGetSettingsFilePath() { return GetSettingsFilePath(); }
@@ -317,6 +323,7 @@ public static class Program
             TestCounterRegistryAndXamlValidation(mainCsText);
             TestAutoDiscoverCountersFromGlobals();
             TestVisibilityTargetingCategoryGlobalAndAll();
+            TestOsLanguageDetectionAndGuiI18n();
 
             Console.WriteLine($"Tests completed: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -1101,5 +1108,24 @@ public static class Program
         Assert(!bot.Execute(), "viewer denied hide all");
         Assert(bot.CPH.SentMessages[0].Contains("Berechtigung"), "viewer receives permission denied on hide all");
         Assert(isVisible("COUNTER_fail") && isVisible("COUNTER_fail_Valorant"), "counters remain unchanged after viewer denial");
+    }
+
+    private static void TestOsLanguageDetectionAndGuiI18n()
+    {
+        var bot = NewBot();
+        var cases = new Dictionary<string, string>
+        {
+            ["de-DE"] = "de", ["en-US"] = "en", ["es-ES"] = "es", ["fr-FR"] = "fr",
+            ["pt-BR"] = "pt-br", ["pt-PT"] = "pt-br", ["tr-TR"] = "tr", ["nl-NL"] = "nl",
+            ["pl-PL"] = "pl", ["ja-JP"] = "en"
+        };
+        foreach (var kv in cases)
+        {
+            bot.MockOsCulture = kv.Key;
+            Assert(bot.TestDetectSystemLanguage() == kv.Value, "OS culture " + kv.Key + " -> " + kv.Value);
+        }
+        Assert(bot.TestResolveGuiLanguage("custom") == "en", "custom GUI base must be en");
+        Assert(bot.TestUiText("btn_save", "custom") == "💾 Save", "custom GUI Save button must be English");
+        Assert(bot.TestUiText("btn_save", "fr") == "💾 Enregistrer", "French GUI Save button must be French");
     }
 }
