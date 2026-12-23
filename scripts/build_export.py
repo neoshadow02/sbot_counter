@@ -28,6 +28,7 @@ IMPORT_SB_PATH = ROOT / "import.sb"
 UPDATE_SB_PATH = ROOT / "update.sb"
 SHA256SUMS_PATH = ROOT / "SHA256SUMS"
 README_PATH = ROOT / "README.md"
+CATALOG_JSON_PATH = ROOT / "plugin.catalog.json"
 
 NAMESPACE_UUID = uuid.UUID("7f3b9a6c-4e1a-4c9d-9a21-5b07c00a7e01")
 
@@ -499,6 +500,20 @@ def verify_package(name: str, sb_str: str, expected_cs_bytes: bytes, expected_ve
     return obj
 
 
+def sync_catalog(version: str):
+    if not CATALOG_JSON_PATH.exists() or not version:
+        return
+    data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+    if data.get("version") != version:
+        data["version"] = version
+        CATALOG_JSON_PATH.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        print(f"Synced plugin.catalog.json version -> {version}.")
+
+
 def sync_readme(import_sb: str):
     if not README_PATH.exists():
         return
@@ -534,6 +549,9 @@ def main():
         update_sb = UPDATE_SB_PATH.read_text(encoding="ascii").strip()
         verify_package("import.sb", import_sb, main_cs_bytes, version, is_update_only=False)
         verify_package("update.sb", update_sb, main_cs_bytes, version, is_update_only=True)
+        if CATALOG_JSON_PATH.exists():
+            catalog = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+            assert catalog.get("version") == version, f"plugin.catalog.json version ({catalog.get('version')}) != ScriptVersion ({version})"
         content = README_PATH.read_text(encoding="utf-8")
         m = re.search(r"<!-- IMPORT_SB_START -->\s*```text\s*(.*?)\s*```\s*<!-- IMPORT_SB_END -->", content, re.DOTALL)
         assert m and m.group(1).strip() == import_sb, "README.md import block mismatch!"
@@ -554,6 +572,7 @@ def main():
     verify_package("import.sb", import_sb, main_cs_bytes, version, is_update_only=False)
     verify_package("update.sb", update_sb, main_cs_bytes, version, is_update_only=True)
 
+    sync_catalog(version)
     sync_readme(import_sb)
 
     print(f"OK: Built & verified import.sb ({len(import_sb)} chars), update.sb ({len(update_sb)} chars), and SHA256SUMS for v{version}.")

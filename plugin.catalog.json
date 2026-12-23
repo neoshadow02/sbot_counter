@@ -8,7 +8,7 @@
   "description": "Beliebig viele benutzerdefinierte Stream-Zähler (Tode, Siege, Wins) inkl. Textdatei-Export für OBS und Settings-GUI.",
   "author": "neoshadow02",
   "license": "MIT",
-  "version": "2.0.0-dev",
+  "version": "2.1.0",
   "visibility": "public",
   "minStreamerBotVersion": "1.0.7",
   "requires": {
