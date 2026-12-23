@@ -4185,6 +4185,7 @@ public class CPHInline
 
     <Style x:Key=""DarkComboBox"" TargetType=""ComboBox"">
       <Setter Property=""Background"" Value=""#17171E""/>
+      <Setter Property=""MinHeight"" Value=""32""/>
       <Setter Property=""Foreground"" Value=""#F0F0F8""/>
       <Setter Property=""BorderBrush"" Value=""#3A3A4C""/>
       <Setter Property=""BorderThickness"" Value=""1""/>
@@ -4193,7 +4194,7 @@ public class CPHInline
       <Setter Property=""Template"">
         <Setter.Value>
           <ControlTemplate TargetType=""ComboBox"">
-            <Grid>
+            <Grid MinHeight=""32"">
               <ToggleButton x:Name=""ToggleButton"" Focusable=""False"" IsChecked=""{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"" ClickMode=""Press"">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType=""ToggleButton"">
